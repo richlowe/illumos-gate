@@ -126,8 +126,8 @@ int	l2cache_linesz = 0x40;
 int	l2cache_assoc = 1;
 static size_t	textrepl_min_gb = 10;
 
-uintptr_t	hole_start = HOLE_START;
-uintptr_t	hole_end = HOLE_END;
+uintptr_t	hole_start;
+uintptr_t	hole_end;
 caddr_t kpm_vbase;
 size_t  kpm_size;
 static uintptr_t segkpm_base = (uintptr_t)SEGKPM_BASE;
@@ -941,22 +941,12 @@ startup_kmem(void)
 {
 	PRM_POINT("startup_kmem() starting...");
 
-	kernelbase = segkpm_base;
+	kernelbase = _kernelbase;
+
 	PRM_DEBUG(kernelbase);
 
 	ekernelheap = (char *)KERNEL_TEXT;
 	PRM_DEBUG(ekernelheap);
-
-	/*
-	 * Now that we know the real value of kernelbase,
-	 * update variables that were initialized with a value of
-	 * KERNELBASE (in common/conf/param.c).
-	 */
-
-	_kernelbase = kernelbase;
-	_userlimit = USERLIMIT;
-	PRM_DEBUG(_kernelbase);
-	PRM_DEBUG(_userlimit);
 
 	layout_kernel_va();
 

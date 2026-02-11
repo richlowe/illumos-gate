@@ -81,27 +81,26 @@ extern "C" {
  */
 #define	VA_BITS		(MMU_PAGESHIFT + NPTESHIFT * MMU_PAGE_LEVELS)
 
-#define	HOLE_START	(ADDRESS_C(1) << VA_BITS)
-#define	HOLE_END	(~(HOLE_START - 1))
-
 /*
  * KERNELBASE is the virtual address at which the kernel segments start in
  * all contexts.
+ *
+ * The default is unused and set to a poisonous value.
  */
-#define	CONSOLE_SIZE	(8L * 1024L * 1024L)
+#define	DEFAULT_KERNELBASE	-1ull
+
 #define	SEGDEBUGSIZE	(8L * 1024L * 1024L)
 #define	MISC_VA_SIZE	(1L * 1024L * 1024L * 1024L)
 #define	SEGKPM_SIZE	(1ull << (VA_BITS - 1))
 
-#define	CONSOLE_BASE	(- CONSOLE_SIZE)		// 0xffffffff_ff800000
-
-#define	SEGDEBUGBASE	(CONSOLE_BASE - SEGDEBUGSIZE)	// 0xffffffff_ff000000
+#define	SEGDEBUGBASE	(-SEGDEBUGSIZE)			// 0xffffffff_ff000000
 #define	KERNEL_TEXT	ADDRESS_C(0xfffffffffe000000)	// 0xffffffff_fe000000
 							// ...
 #define	VALLOC_BASE	(MISC_VA_BASE + MISC_VA_SIZE)
 #define	MISC_VA_BASE	(SEGKPM_BASE + SEGKPM_SIZE)
-#define	SEGKPM_BASE	HOLE_END
-#define	KERNELBASE	HOLE_END
+
+/* The end of the 48bit VA hole */
+#define	SEGKPM_BASE	(~((ADDRESS_C(1) << VA_BITS) - 1))
 
 /*
  * default and boundary sizes for segkp
@@ -116,9 +115,10 @@ extern "C" {
 #define	SEGZIOMINSIZE	(400L * 1024 * 1024L)			/* 400M */
 
 /*
- * Define upper limit on user address space
+ * Define upper limit on user address space.
+ * The default is unused and set to a poisonous value.
  */
-#define	USERLIMIT	(ADDRESS_C(1) << (VA_BITS - 1))
+#define	DEFAULT_USERLIMIT	0
 
 /*
  * This limit, traditionally for ILP32 processes, may also be applied to LP64
