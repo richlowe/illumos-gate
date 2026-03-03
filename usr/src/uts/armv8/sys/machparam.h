@@ -110,11 +110,6 @@ extern "C" {
 #define	MISC_VA_SIZE	(1L * 1024L * 1024L * 1024L) /* 1G */
 #define	MISC_VA_BASE	(COREHEAP_BASE - MISC_VA_SIZE)
 
-/*
- * kernel base + 47 bits (128TB) of segkpm
- */
-#define	VALLOC_BASE	(_kernelbase + (1ull << (VA_BITS - 1)))
-
 /* The end of the 48bit VA hole */
 #define	SEGKPM_BASE	(~((ADDRESS_C(1) << VA_BITS) - 1))
 
