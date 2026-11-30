@@ -25,6 +25,7 @@
 /*
  * Copyright (c) 2010, Intel Corporation.
  * All rights reserved.
+ * Copyright 2026 Michael van der Westhuizen
  */
 
 #ifndef	_SYS_MEMLIST_PLAT_H
@@ -42,6 +43,8 @@ extern "C" {
 #endif
 
 extern int check_boot_version(int);
+extern void copy_memlist_filter(struct memlist *, struct memlist **,
+    void (*filter)(uint64_t *, uint64_t *));
 extern void installed_top_size(struct memlist *, pfn_t *, pgcnt_t *);
 extern void installed_top_size_ex(struct memlist *, pfn_t *, pgcnt_t *, int *);
 extern void phys_install_has_changed(void);
