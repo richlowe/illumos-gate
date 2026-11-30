@@ -220,6 +220,13 @@ extern int size_pse_array(pgcnt_t, int);
  */
 #define	NUM_ALLOCATIONS 8
 int num_allocations = 0;
+
+/*
+ * New memory fragmentations are possible in startup() due to BOP_ALLOCs.
+ * This depends on the number of BOP_ALLOC calls made and requested size,
+ * memory size combination and whether boot memory needs to be freed.
+ */
+#define	POSS_NEW_FRAGMENTS	12
 struct {
 	void **al_ptr;
 	size_t al_size;
@@ -676,8 +683,12 @@ static void
 startup_memlist(void)
 {
 	size_t memseg_sz;
+	size_t memlist_sz;
 	size_t pagehash_sz;
 	size_t pp_sz;
+	struct memlist *current;
+	struct memlist *old_install;
+	struct memlist *old_avail;
 	size_t len;
 	int memblocks;
 	caddr_t pagecolor_mem;
@@ -750,9 +761,21 @@ startup_memlist(void)
 	 *	page_t's
 	 *	page coloring data structs
 	 */
-	memseg_sz = sizeof (struct memseg) * memblocks;
+	memseg_sz = sizeof (struct memseg) * (memblocks + POSS_NEW_FRAGMENTS);
 	ADD_TO_ALLOCATIONS(memseg_base, memseg_sz);
 	PRM_DEBUG(memseg_sz);
+
+	/*
+	 * Reserve space for memlists. There is no real good way to know exactly
+	 * how much room we will need, but this should be a good upper bound.
+	 * phys_avail is a subset of phys_install as built by dboot, so the
+	 * one count covers both lists; POSS_NEW_FRAGMENTS is slack for
+	 * fragmentation, as on i86pc.
+	 */
+	memlist_sz = ROUND_UP_PAGE(2 * sizeof (struct memlist) *
+	    (memblocks + POSS_NEW_FRAGMENTS));
+	ADD_TO_ALLOCATIONS(memlist, memlist_sz);
+	PRM_DEBUG(memlist_sz);
 
 	CTASSERT(P2SAMEHIGHBIT((1 << PP_SHIFT), sizeof (struct page)));
 
@@ -806,6 +829,33 @@ startup_memlist(void)
 	 * do all the initial allocations
 	 */
 	perform_allocations();
+
+	/*
+	 * Build phys_install and phys_avail in kernel memory.
+	 */
+	old_install = phys_install;
+	old_avail = phys_avail;
+
+	current = phys_install = memlist;
+	copy_memlist_filter(old_install, &current, NULL);
+	if ((caddr_t)current > (caddr_t)memlist + memlist_sz) {
+		panic("physinstalled was too big!");
+	}
+
+	phys_avail = current;
+	copy_memlist_filter(old_avail, &current, NULL);
+	if ((caddr_t)current > (caddr_t)memlist + memlist_sz) {
+		panic("physavail was too big!");
+	}
+
+	/*
+	 * Free unused memlist items, which may be used by the common
+	 * memlist pool at runtime.
+	 */
+	if ((caddr_t)current < (caddr_t)memlist + memlist_sz) {
+		memlist_free_block((caddr_t)current,
+		    (caddr_t)memlist + memlist_sz - (caddr_t)current);
+	}
 
 	/*
 	 * setup page coloring
