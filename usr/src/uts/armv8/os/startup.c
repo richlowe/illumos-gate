@@ -169,6 +169,8 @@ pgcnt_t segziosize = 0;		/* size of zio segment in pages */
 const caddr_t kdi_segdebugbase = (const caddr_t)SEGDEBUGBASE;
 const size_t kdi_segdebugsize = SEGDEBUGSIZE;
 
+struct vnode unused_pages_vp;
+
 struct memlist *memlist;
 
 caddr_t s_text;		/* start of kernel text segment */
