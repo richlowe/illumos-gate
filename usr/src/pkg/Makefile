@@ -24,8 +24,8 @@
 # Copyright 2015, OmniTI Computer Consulting, Inc. All rights reserved.
 # Copyright 2015 Igor Kozhukhov <ikozhukhov@gmail.com>
 # Copyright 2016 RackTop Systems.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2020 Peter Tribble
-# Copyright 2021 OmniOS Community Edition (OmniOSce) Association.
 #
 
 include $(SRC)/Makefile.master
@@ -227,11 +227,10 @@ PKGMOG_DEFINES= \
 	JAVA_ONLY=$(JAVA_ONLY) \
 	NO_JAVA=$(NO_JAVA)
 
-PKGDEP_TOKENS_i386=		\
-	'PLATFORM=i86hvm'	\
-	'PLATFORM=i86pc'	\
-	'PLATFORM=i86xpv'	\
-	'ISALIST=amd64'		\
+PKGDEP_TOKENS_i386= \
+	'PLATFORM=i86pc' \
+	'PLATFORM=i86xpv' \
+	'ISALIST=amd64' \
 	'ISALIST=i386'
 PKGDEP_TOKENS_aarch64=		\
 	'PLATFORM=armv8'	\

@@ -13,7 +13,7 @@
 # Copyright (c) 2012, 2016 by Delphix. All rights reserved.
 # Copyright 2014, OmniTI Computer Consulting, Inc. All rights reserved.
 # Copyright 2020 Joyent, Inc.
-# Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2021 Tintri by DDN, Inc. All rights reserved.
 # Copyright 2026 Oxide Computer Company
 # Copyright 2022 MNX Cloud, Inc.
@@ -40,6 +40,7 @@ dir  path=opt/os-tests/tests
 $(MULTILIB_ONLY)dir path=opt/os-tests/tests/32
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/clock_gettime.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/close_range.32 mode=0555
+$(MULTILIB_ONLY)file path=opt/os-tests/tests/32/door_kernel_only.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/eventfd.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/fifo-tvnsec.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/getcontext_extd.32 mode=0555
@@ -51,6 +52,7 @@ $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/writev.32 mode=0555
 dir  path=opt/os-tests/tests/64
 file path=opt/os-tests/tests/64/clock_gettime.64 mode=0555
 file path=opt/os-tests/tests/64/close_range.64 mode=0555
+file path=opt/os-tests/tests/64/door_kernel_only.64 mode=0555
 file path=opt/os-tests/tests/64/eventfd.64 mode=0555
 file path=opt/os-tests/tests/64/fifo-tvnsec.64 mode=0555
 file path=opt/os-tests/tests/64/getcontext_extd.64 mode=0555

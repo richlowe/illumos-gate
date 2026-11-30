@@ -138,7 +138,6 @@ dir path=usr/platform/i86xpv/include
 dir path=usr/platform/i86xpv/include/sys
 file path=usr/platform/i86xpv/include/sys/balloon.h
 file path=usr/platform/i86xpv/include/sys/machprivregs.h
-file path=usr/platform/i86xpv/include/sys/xen_mmu.h
 file path=usr/platform/i86xpv/include/sys/xpv_impl.h
 dir path=usr/platform/i86xpv/include/vm
 file path=usr/platform/i86xpv/include/vm/seg_mf.h
