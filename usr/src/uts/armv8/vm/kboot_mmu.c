@@ -50,6 +50,11 @@ kbm_init(void)
 	kbm_max_level = MMU_PAGE_LEVELS - 1;
 }
 
+/*
+ * Total page-table pages taken from the boot watermark by pt_alloc.
+ */
+ulong_t total_bop_alloc_pagetables = 0;
+
 /* Allocate a physical page for use as a page table */
 static paddr_t
 pt_alloc(bootops_t *bop)
@@ -62,6 +67,8 @@ pt_alloc(bootops_t *bop)
 
 	if (pa == 0)
 		bop_panic("failed to allocate physical page table\n");
+
+	total_bop_alloc_pagetables += MMU_PAGESIZE;
 
 	if (physMemInit != 0)
 		boot_mapin((caddr_t)(uintptr_t)pa, MMU_PAGESIZE);

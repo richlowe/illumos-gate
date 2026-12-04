@@ -75,11 +75,7 @@
 
 extern void bsvc_init(struct xboot_info *);
 
-static void bmemlist_init(struct xboot_info *);
-static void bmemlist_insert(struct memlist **, uint64_t, uint64_t);
-static void bmemlist_remove(struct memlist **, uint64_t, uint64_t);
-static uint64_t bmemlist_find(struct memlist **, uint64_t, int);
-static struct memlist *bootmem_avail;
+static void bootmem_init(struct xboot_info *);
 static caddr_t do_bsys_alloc(bootops_t *, caddr_t, size_t, int);
 static paddr_t do_bop_phys_alloc(bootops_t *, size_t, int);
 static void do_bsys_free(bootops_t *, caddr_t, size_t);
@@ -98,6 +94,30 @@ static char *boot_args = "";
 static char *whoami;
 #define	BUFFERSIZE	256
 static char buffer[BUFFERSIZE];
+
+/*
+ * Totals for BOP_ALLOC:
+ * - allocations with no virthint (misc VA)
+ * - allocations with one (the valloc arena)
+ * - page-table pages allocated by pt_alloc
+ */
+static ulong_t total_bop_alloc_scratch = 0;
+static ulong_t total_bop_alloc_kernel = 0;
+extern ulong_t total_bop_alloc_pagetables;
+
+/*
+ * Boot-time watermark allocators.
+ *
+ * Physical memory comes from the largest span of the dboot freelist, allocated
+ * downward from its top.  Virtual addresses bump upward from MISC_VA_BASE.
+ *
+ * The lists provided by dboot are never mutated.
+ */
+static paddr_t boot_wm_base;		/* start of the watermark span */
+static paddr_t boot_wm_top;		/* current top of the watermark */
+static paddr_t boot_wm_end;		/* end of the watermark span */
+static uintptr_t boot_next_virt;	/* next free virtual address */
+
 
 /*
  * stuff to store/report/manipulate boot property settings.
@@ -156,6 +176,9 @@ no_more_palloc(bootops_t *bop, size_t size, int align)
 void
 bop_no_more_mem(void)
 {
+	DBG(total_bop_alloc_scratch);
+	DBG(total_bop_alloc_kernel);
+	DBG(total_bop_alloc_pagetables);
 	bootops->bsys_alloc = no_more_alloc;
 	bootops->bsys_free = no_more_free;
 	bootops->bsys_palloc = no_more_palloc;
@@ -225,7 +248,7 @@ bop_init(struct xboot_info *xbp)
 	xbootp = xbp;
 
 	prom_init("kernel", (void *)xbp->bi_fdt);
-	bmemlist_init(xbp);
+	bootmem_init(xbp);
 
 	/*
 	 * Fill in the bootops vector
@@ -274,7 +297,15 @@ bop_init(struct xboot_info *xbp)
 static uintptr_t
 alloc_vaddr(size_t size, int align)
 {
-	uintptr_t va = bmemlist_find(&bootmem_avail, size, align);
+	uintptr_t va;
+
+	va = P2ROUNDUP(boot_next_virt, align);
+	if (va + size > MISC_VA_BASE + MISC_VA_SIZE) {
+		bop_panic("alloc_vaddr(0x%lx, 0x%x) Out of memory\n",
+		    size, align);
+	}
+
+	boot_next_virt = va + size;
 	return (va);
 }
 
@@ -288,15 +319,38 @@ do_bsys_free(bootops_t *bop __unused, caddr_t virt, size_t size)
 static paddr_t
 do_bop_phys_alloc(bootops_t *bop, size_t size, int align)
 {
-	extern struct memlist *boot_freelist;
-	paddr_t pa = bmemlist_find(&boot_freelist, size, align);
+	paddr_t pa;
 
-	if (pa == 0) {
+	if (align < MMU_PAGESIZE) {
+		align = MMU_PAGESIZE;
+	}
+
+	/* size is already page-rounded by do_bsys_alloc */
+	if (size > boot_wm_top - boot_wm_base) {
 		bop_panic("do_bop_phys_alloc(0x%lx, 0x%x) Out of memory\n",
 		    size, align);
 	}
 
+	pa = P2ALIGN(boot_wm_top - size, align);
+	if (pa < boot_wm_base) {
+		bop_panic("do_bop_phys_alloc(0x%lx, 0x%x) Out of memory\n",
+		    size, align);
+	}
+
+	boot_wm_top = pa;
 	return (pa);
+}
+
+/*
+ * Retrieve the physical range that BOP_ALLOC has consumed from the freelist.
+ *
+ * This is used by kphysm_init so that these pages can be adopted into segkmem.
+ */
+void
+boot_wm_consumed(uint64_t *basep, uint64_t *sizep)
+{
+	*basep = boot_wm_top;
+	*sizep = boot_wm_end - boot_wm_top;
 }
 
 static caddr_t
@@ -318,6 +372,9 @@ do_bsys_alloc(bootops_t *bop, caddr_t virthint, size_t size, int align)
 	 */
 	if (virthint == NULL) {
 		virthint = (caddr_t)alloc_vaddr(size, a);
+		total_bop_alloc_scratch += size;
+	} else {
+		total_bop_alloc_kernel += size;
 	}
 
 	/*
@@ -1510,232 +1567,41 @@ build_boot_properties(struct xboot_info *xbp)
 	}
 }
 
-#define	IN_RANGE(a, b, e) ((a) >= (b) && (a) <= (e))
-static memlist_t *boot_free_memlist = NULL;
-
-
-static memlist_t *
-bmemlist_alloc()
-{
-	memlist_t *ptr;
-	if (boot_free_memlist == 0) {
-		bop_panic("bmemlist_alloc Out of memory\n");
-	}
-	ptr = boot_free_memlist;
-	boot_free_memlist = ptr->ml_next;
-	ptr->ml_address = 0;
-	ptr->ml_size = 0;
-	ptr->ml_prev = 0;
-	ptr->ml_next = 0;
-	return (ptr);
-}
-
+/*
+ * Record boot memlists passed in the boot information structure and set up
+ * the boot-time watermark allocators.
+ */
 static void
-bmemlist_free(memlist_t *ptr)
+bootmem_init(struct xboot_info *xbp)
 {
-	ptr->ml_address = 0;
-	ptr->ml_size = 0;
-	ptr->ml_prev = 0;
-	ptr->ml_next = boot_free_memlist;
-
-	boot_free_memlist = ptr;
-}
-
-static struct memlist *
-bmemlist_dup(struct memlist *listp)
-{
-	struct memlist *head = 0, *prev = 0;
-
-	while (listp) {
-		struct memlist *entry = bmemlist_alloc();
-		entry->ml_address = listp->ml_address;
-		entry->ml_size = listp->ml_size;
-		entry->ml_next = 0;
-		if (prev)
-			prev->ml_next = entry;
-		else
-			head = entry;
-		prev = entry;
-		listp = listp->ml_next;
-	}
-
-	return (head);
-}
-
-static void
-bmemlist_insert(struct memlist **listp, uint64_t addr, uint64_t size)
-{
-	int merge_left, merge_right;
-	struct memlist *entry;
-	struct memlist *prev = 0, *next;
-
-	/* find the location in list */
-	next = *listp;
-	while (next && next->ml_address <= addr) {
-		/*
-		 * Drop if this entry already exists, in whole
-		 * or in part
-		 */
-		if (next->ml_address <= addr &&
-		    next->ml_address + next->ml_size >= addr + size) {
-			/* next already contains this entire element; drop */
-			return;
-		}
-
-		/* Is this a "grow block size" request? */
-		if (next->ml_address == addr) {
-			break;
-		}
-		prev = next;
-		next = prev->ml_next;
-	}
-
-	merge_left = (prev && addr == prev->ml_address + prev->ml_size);
-	merge_right = (next && addr + size == next->ml_address);
-	if (merge_left && merge_right) {
-		prev->ml_size += size + next->ml_size;
-		prev->ml_next = next->ml_next;
-		bmemlist_free(next);
-		return;
-	}
-
-	if (merge_left) {
-		prev->ml_size += size;
-		return;
-	}
-
-	if (merge_right) {
-		next->ml_address = addr;
-		next->ml_size += size;
-		return;
-	}
-
-	entry = bmemlist_alloc();
-	entry->ml_address = addr;
-	entry->ml_size = size;
-	if (prev == 0) {
-		entry->ml_next = *listp;
-		*listp = entry;
-	} else {
-		entry->ml_next = next;
-		prev->ml_next = entry;
-	}
-}
-
-static void
-bmemlist_remove(struct memlist **listp, uint64_t addr, uint64_t size)
-{
-	struct memlist *prev = 0;
-	struct memlist *chunk;
-	uint64_t rem_begin, rem_end;
-	uint64_t chunk_begin, chunk_end;
-	int begin_in_chunk, end_in_chunk;
-
-	/* ignore removal of zero-length item */
-	if (size == 0)
-		return;
-
-	/* also inherently ignore a zero-length list */
-	rem_begin = addr;
-	rem_end = addr + size - 1;
-	chunk = *listp;
-	while (chunk) {
-		chunk_begin = chunk->ml_address;
-		chunk_end = chunk->ml_address + chunk->ml_size - 1;
-		begin_in_chunk = IN_RANGE(rem_begin, chunk_begin, chunk_end);
-		end_in_chunk = IN_RANGE(rem_end, chunk_begin, chunk_end);
-
-		if (rem_begin <= chunk_begin && rem_end >= chunk_end) {
-			struct memlist *delete_chunk;
-
-			/* spans entire chunk - delete chunk */
-			delete_chunk = chunk;
-			if (prev == 0)
-				chunk = *listp = chunk->ml_next;
-			else
-				chunk = prev->ml_next = chunk->ml_next;
-
-			bmemlist_free(delete_chunk);
-			/* skip to start of while-loop */
-			continue;
-		} else if (begin_in_chunk && end_in_chunk &&
-		    chunk_begin != rem_begin && chunk_end != rem_end) {
-			struct memlist *new;
-			/* split chunk */
-			new = bmemlist_alloc();
-			new->ml_address = rem_end + 1;
-			new->ml_size = chunk_end - new->ml_address + 1;
-			chunk->ml_size = rem_begin - chunk_begin;
-			new->ml_next = chunk->ml_next;
-			chunk->ml_next = new;
-			/* done - break out of while-loop */
-			break;
-		} else if (begin_in_chunk || end_in_chunk) {
-			/* trim chunk */
-			chunk->ml_size -= MIN(chunk_end, rem_end) -
-			    MAX(chunk_begin, rem_begin) + 1;
-			if (rem_begin <= chunk_begin) {
-				chunk->ml_address = rem_end + 1;
-				break;
-			}
-			/* fall-through to next chunk */
-		}
-		prev = chunk;
-		chunk = chunk->ml_next;
-	}
-}
-
-static uint64_t
-bmemlist_find(struct memlist **listp, uint64_t size, int align)
-{
-	uint64_t delta, total_size;
-	uint64_t paddr;
-	struct memlist *prev = 0, *next;
-
-	/* find the chunk with sufficient size */
-	next = *listp;
-	while (next) {
-		delta = next->ml_address & ((align != 0) ? (align - 1) : 0);
-		if (delta != 0)
-			total_size = size + align - delta;
-		else
-			total_size = size; /* the addr is already aligned */
-		if (next->ml_size >= total_size)
-			break;
-		prev = next;
-		next = prev->ml_next;
-	}
-
-	if (next == 0)
-		return (0);	/* Not found */
-
-	paddr = next->ml_address;
-	if (delta)
-		paddr += align - delta;
-	(void) bmemlist_remove(listp, paddr, size);
-
-	return (paddr);
-}
-
-static void
-bmemlist_init(struct xboot_info *xbp)
-{
-	static memlist_t boot_list[MMU_PAGESIZE * 8 / sizeof (memlist_t)];
 	extern struct memlist *phys_install;
 	extern struct memlist *phys_avail;
-	extern struct memlist *boot_allocated;
 	extern struct memlist *boot_scratch;
 	extern struct memlist *boot_freelist;
+	struct memlist *ml;
+	uint64_t span_size = 0;
 
-	for (int i = 0; i < ARRAY_SIZE(boot_list); i++) {
-		bmemlist_free(&boot_list[i]);
+	phys_avail = (memlist_t *)xbp->bi_phys_avail;
+	phys_install = (memlist_t *)xbp->bi_phys_installed;
+	boot_freelist = (memlist_t *)xbp->bi_phys_freelist;
+	boot_scratch = (memlist_t *)xbp->bi_boot_scratch;
+
+	/*
+	 * The watermark allocator runs in the largest freelist span.
+	 * Exhaustion, however unlikely, panics loudly in do_bop_phys_alloc.
+	 */
+	for (ml = boot_freelist; ml != NULL; ml = ml->ml_next) {
+		if (ml->ml_size > span_size) {
+			span_size = ml->ml_size;
+			boot_wm_base = ml->ml_address;
+			boot_wm_end = ml->ml_address + ml->ml_size;
+		}
 	}
 
-	phys_avail = bmemlist_dup((memlist_t *)xbp->bi_phys_avail);
-	boot_allocated = bmemlist_dup((memlist_t *)xbp->bi_phys_alloc);
-	boot_freelist = bmemlist_dup((memlist_t *)xbp->bi_phys_freelist);
-	phys_install = bmemlist_dup((memlist_t *)xbp->bi_phys_installed);
-	boot_scratch = bmemlist_dup((memlist_t *)xbp->bi_boot_scratch);
+	if (span_size == 0) {
+		bop_panic("bootmem_init: no free memory in dboot freelist\n");
+	}
 
-	bmemlist_insert(&bootmem_avail, MISC_VA_BASE, MISC_VA_SIZE);
+	boot_wm_top = boot_wm_end;
+	boot_next_virt = MISC_VA_BASE;
 }

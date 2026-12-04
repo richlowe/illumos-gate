@@ -182,7 +182,6 @@ struct memlist *phys_avail;	/* Total available physical memory */
 struct bootops		*bootops = 0;
 int physMemInit = 0;
 struct memlist *boot_scratch;
-struct memlist *boot_allocated;
 struct memlist *boot_freelist;
 
 pgcnt_t		orig_npages;
@@ -220,6 +219,13 @@ extern int size_pse_array(pgcnt_t, int);
  */
 #define	NUM_ALLOCATIONS 8
 int num_allocations = 0;
+
+/*
+ * New memory fragmentations are possible in startup() due to BOP_ALLOCs.
+ * This depends on the number of BOP_ALLOC calls made and requested size,
+ * memory size combination and whether boot memory needs to be freed.
+ */
+#define	POSS_NEW_FRAGMENTS	12
 struct {
 	void **al_ptr;
 	size_t al_size;
@@ -621,6 +627,8 @@ kphysm_init(page_t *pp)
 	pgcnt_t		num;
 	uint64_t	addr;
 	uint64_t	size;
+	uint64_t	wm_base, wm_size;
+	extern void boot_wm_consumed(uint64_t *, uint64_t *);
 
 	ASSERT(page_hash != NULL && page_hashsz != 0);
 	/*
@@ -669,6 +677,15 @@ kphysm_init(page_t *pp)
 	 */
 	diff_memlists(phys_avail, boot_freelist, kphysm_mapin);
 
+	/*
+	 * Adopt pages allocated by the boot-time watermark allocator
+	 * into segkmem.
+	 */
+	boot_wm_consumed(&wm_base, &wm_size);
+	if (wm_size != 0) {
+		kphysm_mapin(wm_base, wm_size);
+	}
+
 	physMemInit = 1;
 }
 
@@ -676,8 +693,14 @@ static void
 startup_memlist(void)
 {
 	size_t memseg_sz;
+	size_t memlist_sz;
+	size_t scratch_blocks;
 	size_t pagehash_sz;
 	size_t pp_sz;
+	struct memlist *current;
+	struct memlist *old_install;
+	struct memlist *old_avail;
+	struct memlist *old_scratch;
 	size_t len;
 	int memblocks;
 	caddr_t pagecolor_mem;
@@ -750,9 +773,23 @@ startup_memlist(void)
 	 *	page_t's
 	 *	page coloring data structs
 	 */
-	memseg_sz = sizeof (struct memseg) * memblocks;
+	memseg_sz = sizeof (struct memseg) * (memblocks + POSS_NEW_FRAGMENTS);
 	ADD_TO_ALLOCATIONS(memseg_base, memseg_sz);
 	PRM_DEBUG(memseg_sz);
+
+	/*
+	 * Reserve space for memlists. There is no real good way to know exactly
+	 * how much room we will need, but this should be a good upper bound.
+	 * phys_avail is a subset of phys_install as built by dboot, so the
+	 * one count covers both lists; POSS_NEW_FRAGMENTS is slack for
+	 * fragmentation. The boot scratch list is copied here too: it must
+	 * survive until release_bootstrap.
+	 */
+	scratch_blocks = memlist_count(boot_scratch);
+	memlist_sz = ROUND_UP_PAGE(sizeof (struct memlist) *
+	    (2 * (memblocks + POSS_NEW_FRAGMENTS) + scratch_blocks));
+	ADD_TO_ALLOCATIONS(memlist, memlist_sz);
+	PRM_DEBUG(memlist_sz);
 
 	CTASSERT(P2SAMEHIGHBIT((1 << PP_SHIFT), sizeof (struct page)));
 
@@ -806,6 +843,40 @@ startup_memlist(void)
 	 * do all the initial allocations
 	 */
 	perform_allocations();
+
+	/*
+	 * Build phys_install, phys_avail and boot_scratch in kernel memory.
+	 */
+	old_install = phys_install;
+	old_avail = phys_avail;
+	old_scratch = boot_scratch;
+
+	current = phys_install = memlist;
+	copy_memlist_filter(old_install, &current, NULL);
+	if ((caddr_t)current > (caddr_t)memlist + memlist_sz) {
+		panic("physinstalled was too big!");
+	}
+
+	phys_avail = current;
+	copy_memlist_filter(old_avail, &current, NULL);
+	if ((caddr_t)current > (caddr_t)memlist + memlist_sz) {
+		panic("physavail was too big!");
+	}
+
+	boot_scratch = current;
+	copy_memlist_filter(old_scratch, &current, NULL);
+	if ((caddr_t)current > (caddr_t)memlist + memlist_sz) {
+		panic("boot scratch was too big!");
+	}
+
+	/*
+	 * Free unused memlist items, which may be used by the common
+	 * memlist pool at runtime.
+	 */
+	if ((caddr_t)current < (caddr_t)memlist + memlist_sz) {
+		memlist_free_block((caddr_t)current,
+		    (caddr_t)memlist + memlist_sz - (caddr_t)current);
+	}
 
 	/*
 	 * setup page coloring
