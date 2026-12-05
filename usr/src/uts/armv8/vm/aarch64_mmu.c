@@ -211,7 +211,7 @@ hat_kern_alloc(
 	 * the entire top level page table for the kernel. Make sure there's
 	 * enough reserve for that too.
 	 */
-	table_cnt += NPTEPERPT - ((kernelbase >> LEVEL_SHIFT(mmu.max_level)) &
+	table_cnt += NPTEPERPT - ((_kernelbase >> LEVEL_SHIFT(mmu.max_level)) &
 	    (NPTEPERPT - 1));
 
 	/*

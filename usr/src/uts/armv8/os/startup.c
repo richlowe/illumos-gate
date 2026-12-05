@@ -126,11 +126,19 @@ int	l2cache_linesz = 0x40;
 int	l2cache_assoc = 1;
 static size_t	textrepl_min_gb = 10;
 
-uintptr_t	hole_start = HOLE_START;
-uintptr_t	hole_end = HOLE_END;
+uintptr_t	hole_start;
+uintptr_t	hole_end;
+
 caddr_t kpm_vbase;
 size_t  kpm_size;
-static uintptr_t segkpm_base = (uintptr_t)SEGKPM_BASE;
+
+/*
+ * Initialized early to the address we'd like to put segkpm.  Distinct from
+ * kpm_vbase at which kpm actually _is_, rather than segkpm_base, where we
+ * hope to put it.
+ */
+static uintptr_t segkpm_base = 0;
+
 static page_t *rd_pages;
 
 uintptr_t	kernelbase;
@@ -159,6 +167,7 @@ struct seg *segkmap = &kmapseg;	/* Kernel generic mapping segment */
 static struct seg *segmap = &kmapseg;	/* easier to use name for in here */
 struct seg *segkp = &kpseg;	/* Pageable kernel virtual memory segment */
 
+extern struct seg kvseg_core;	/* Segment used for the core heap */
 struct seg kpmseg;		/* Segment used for physical mapping */
 struct seg *segkpm = &kpmseg;	/* 64bit kernel physical mapping segment */
 
@@ -212,6 +221,50 @@ int prom_debug = 0;
 #define	ROUND_UP_2MEG(x)	\
 	((uintptr_t)P2ROUNDUP((uintptr_t)(x), (uintptr_t)(2 * 1024 * 1024)))
 #define	ROUND_UP_LPAGE(x)	ROUND_UP_2MEG(x)
+
+/*
+ * Kernel virtual memory layout
+ *
+ *		       +-------------------------+
+ *		       |     kmdb if present	 |
+ * 0xFFFFFFFF.FF800000 |-------------------------|- SEGDEBUGBASE
+ *		       |    Kernel Text / Data	 |
+ * 0xFFFFFFFF_FE000000 |-------------------------|- KERNEL_TEXT
+ *		       |   Core Heap (modules)	 |
+ * 0xFFFFFFFF_FC000000 |-------------------------|- COREHEAP_BASE
+ *		       | Early/"Misc" heap space |
+ * 0xFFFFFFFF_BC000000 |- - - - - - - - - - - - -|- MISC_VA_BASE / ekernelheap
+ *		       |	Kernel		 |
+ *		       |	 Heap		 |
+ *		       |	(kvseg)		 |
+ * 0xFFFFxxxx_xxx00000 |-------------------------|- kernelheap (floating)
+ *		       |	segkmap		 |
+ * 0xFFFFxxxx_xxx00000 |-------------------------|- segmap_start (floating)
+ *		       |    device mappings	 |
+ * 0xFFFFxxxx_xxx00000 |-------------------------|- toxic_addr (floating)
+ *		       |     ZFS I/O (segzio)	 |
+ * 0xFFFFxxxx_xxx00000 |-------------------------|- segzio_base (floating)
+ *		       |  Pageable Kernel Memory |
+ *		       |	 (segkp)	 |
+ * 0xFFFFxxxx_xxx00000 |-------------------------|- segkp_base (floating)
+ *		       | Physical-based mappings |
+ *		       |	(segkpm)	 |
+ * 0xFFFF0000_xxx00000 |-------------------------|- segkpm_base (floating)
+ *		       |   page_t structures	 |
+ *		       |   memsegs, memlists,	 |
+ *		       |   page hash, etc.	 |
+ * 0xFFxx0000_00000000 |-------------------------|- kernelbase, hole_end
+ *		       |     ARCHITECTURAL	 |
+ *		       |	 VA		 |
+ *		       |	HOLE		 |
+ * 0x00xx0000_00000000 |-------------------------|- userlimit
+ *		       |    ... Userland ...	 |
+ * 0x00000000_fffff000 |-------------------------|- userlimit32
+ *		       |    ................	 |
+ *		       |    ................	 |
+ *		       +-------------------------+
+ *
+ */
 
 extern int size_pse_array(pgcnt_t, int);
 
@@ -799,8 +852,15 @@ startup_memlist(void)
 	pse_table_alloc_size = pse_table_size * sizeof (pad_mutex_t);
 	ADD_TO_ALLOCATIONS(pse_mutex, pse_table_alloc_size);
 
+	/*
+	 * Now we're initialized this far, we know where kernelbase is for
+	 * real, and can put valloc there.
+	 */
+
 	valloc_sz = ROUND_UP_LPAGE(valloc_sz);
-	valloc_base = VALLOC_BASE;
+	valloc_base = _kernelbase;
+
+	segkpm_base = valloc_base + valloc_sz;
 
 	PRM_DEBUG(segkpm_base);
 
@@ -943,22 +1003,14 @@ startup_kmem(void)
 {
 	PRM_POINT("startup_kmem() starting...");
 
-	kernelbase = segkpm_base;
+	kernelbase = _kernelbase;
+	core_base = COREHEAP_BASE;
+	core_size = KERNEL_TEXT - COREHEAP_BASE;
+
 	PRM_DEBUG(kernelbase);
 
-	ekernelheap = (char *)KERNEL_TEXT;
+	ekernelheap = (char *)MISC_VA_BASE;
 	PRM_DEBUG(ekernelheap);
-
-	/*
-	 * Now that we know the real value of kernelbase,
-	 * update variables that were initialized with a value of
-	 * KERNELBASE (in common/conf/param.c).
-	 */
-
-	_kernelbase = kernelbase;
-	_userlimit = USERLIMIT;
-	PRM_DEBUG(_kernelbase);
-	PRM_DEBUG(_userlimit);
 
 	layout_kernel_va();
 
@@ -1146,20 +1198,29 @@ static void
 layout_kernel_va(void)
 {
 	PRM_POINT("layout_kernel_va() starting...");
+
 	/*
 	 * Establish the final size of the kernel's heap, size of segmap,
 	 * segkp, etc.
 	 */
-
 	kpm_vbase = (caddr_t)segkpm_base;
-	kpm_size = SEGKPM_SIZE;
-	if ((uintptr_t)kpm_vbase + kpm_size > (uintptr_t)valloc_base)
-		panic("not enough room for kpm!");
+	/* XXXARM: Worth taking level 2 pages? */
+	kpm_size = ROUND_UP_LPAGE(mmu_ptob(physmax + 1));
+
 	PRM_DEBUG(kpm_size);
 	PRM_DEBUG(kpm_vbase);
 
 	size_t sz = mmu_ptob(segkpsize);
-	segkp_base = (caddr_t)valloc_base + valloc_sz;
+	/*
+	 * XXXARM: We reserve extra space for kpm, to allow for the possible
+	 * appearance of memory later.
+	 *
+	 * 128TB is the amount the initial port, and later SPARC cpus
+	 * reserved.  Some rounded `physmax` would be the minimum (and
+	 * realistic default), if we cared to be compact.
+	 */
+	segkp_base = (caddr_t)kpm_vbase + 0x0000800000000000ull;
+
 	/*
 	 * determine size of segkp
 	 */
@@ -1258,6 +1319,13 @@ kvm_init(void)
 	(void) seg_attach(&kas, kernelheap,
 	    ekernelheap - kernelheap, &kvseg);
 	(void) segkmem_create(&kvseg);
+
+	if (core_size > 0) {
+		PRM_POINT("attaching kvseg_core");
+		(void) seg_attach(&kas, (caddr_t)core_base, core_size,
+		    &kvseg_core);
+		(void) segkmem_create(&kvseg_core);
+	}
 
 	if (segziosize > 0) {
 		PRM_POINT("attaching segzio");

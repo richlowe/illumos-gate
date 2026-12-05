@@ -54,6 +54,7 @@
 #include <sys/bitmap.h>
 #include <sys/controlregs.h>
 #include <sys/archsystm.h>
+#include <sys/prom_debug.h>
 
 #include <vm/seg_kmem.h>
 #include <vm/hat_aarch64.h>
@@ -308,14 +309,30 @@ hat_free_end(hat_t *hat)
 void
 mmu_init(void)
 {
-	hole_start = HOLE_START;
-	hole_end = HOLE_END;
+	uint64_t tcr = read_tcr();
+	mmu.max_asid = ((tcr & TCR_AS) ? 0xFFFF : 0xFF);
 
-	mmu.max_asid = ((read_tcr() & TCR_AS) ? 0xFFFF : 0xFF);
-
+	mmu.va_size = 64 - TCR_T1SZ(tcr);
 	mmu.num_level = MMU_PAGE_LEVELS;
 	mmu.max_level = mmu.num_level - 1;
 	mmu.max_page_level = MMU_PAGE_SIZES - 1;
+
+	hole_start = (1ull << mmu.va_size);
+	hole_end = ~(hole_start - 1);
+
+	/*
+	 * The kernel starts at the bottom of the ttbr1 address space
+	 * userspace ends at end of the ttbr0 address space.
+	 *
+	 * We initialize these early, so they may be used as early as
+	 * `startup_memlist`.
+	 */
+	_kernelbase = hole_end;
+	_userlimit = hole_start;
+	/* _userlimit32 does not move  */
+
+	PRM_DEBUG(_kernelbase);
+	PRM_DEBUG(_userlimit);
 
 	/*
 	 * Compute how many hash table entries to have per process for htables.
