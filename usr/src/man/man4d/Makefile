@@ -49,6 +49,7 @@ MANFILES=	aac.4d		\
 		dtrace.4d	\
 		e1000g.4d	\
 		ee100x.4d	\
+		efi.4d		\
 		ehci.4d		\
 		fasttrap.4d	\
 		fbt.4d		\
@@ -182,7 +183,6 @@ i386_MANFILES=	ahci.4d		\
 		cpqary3.4d	\
 		dnet.4d		\
 		ecpp.4d		\
-		efi.4d		\
 		elxl.4d		\
 		ena.4d		\
 		fd.4d		\
