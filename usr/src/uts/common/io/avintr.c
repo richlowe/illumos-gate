@@ -20,6 +20,7 @@
  */
 /*
  * Copyright (c) 1992, 2010, Oracle and/or its affiliates. All rights reserved.
+ * Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
  */
 
 /*
@@ -43,9 +44,6 @@
 #include <sys/sdt.h>
 #include <sys/stack.h>
 #include <sys/ddi_impldefs.h>
-#ifdef __xpv
-#include <sys/evtchn_impl.h>
-#endif
 #if defined(__aarch64__)
 #include <sys/ddi_intr_impl.h>
 #endif
@@ -79,6 +77,8 @@ static char multilevel2[] =
 	"Cannot register interrupt for '%s' device at IPL %d because it\n"
 	"conflicts with another device using the same vector %d with an IPL\n"
 	"of %d. Reconfigure the conflicting devices to use different vectors.";
+
+#define	MAX_VECT	256
 
 struct autovec *nmivect = NULL;
 struct av_head autovect[MAX_VECT];

@@ -71,6 +71,7 @@ PYFILES= \
 	hdrchk \
 	mapfilechk \
 	utf8check \
+	validate_gitignore \
 	validate_pkg \
 	wscheck \
 	wsdiff

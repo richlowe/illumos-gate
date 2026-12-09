@@ -23,12 +23,14 @@
 # Copyright 2008 Sun Microsystems, Inc.  All rights reserved.
 # Use is subject to license terms.
 #
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
+#
 
 include $(SRC)/Makefile.master
 
 SUBDIRS= common
 $(NOT_AARCH64_BLD)SUBDIRS += $(MACH)
-$(INTEL_BLD)SUBDIRS += i86xpv
+
 include ../Makefile.subdirs
 
 dstyle := TARGET = dstyle

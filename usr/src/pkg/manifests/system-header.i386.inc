@@ -31,8 +31,8 @@
 # Copyright 2024 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2025 Oxide Computer company
 
-dir path=usr/include/$(ARCH64)
-dir path=usr/include/$(ARCH64)/sys
+dir  path=usr/include/$(ARCH64)
+dir  path=usr/include/$(ARCH64)/sys
 file path=usr/include/$(ARCH64)/sys/kdi_regs.h
 file path=usr/include/$(ARCH64)/sys/privmregs.h
 file path=usr/include/$(ARCH64)/sys/privregs.h
@@ -41,13 +41,11 @@ file path=usr/include/asm/clock.h
 file path=usr/include/asm/cpuvar.h
 file path=usr/include/asm/htable.h
 file path=usr/include/asm/mmu.h
-dir path=usr/include/ia32
-dir path=usr/include/ia32/sys
-link path=usr/include/ia32/sys/asm_linkage.h \
-    target=../../sys/asm_linkage.h
+dir  path=usr/include/ia32
+dir  path=usr/include/ia32/sys
+link path=usr/include/ia32/sys/asm_linkage.h target=../../sys/asm_linkage.h
 file path=usr/include/ia32/sys/kdi_regs.h
-link path=usr/include/ia32/sys/machtypes.h \
-    target=../../sys/machtypes.h
+link path=usr/include/ia32/sys/machtypes.h target=../../sys/machtypes.h
 file path=usr/include/ia32/sys/privmregs.h
 file path=usr/include/ia32/sys/privregs.h
 link path=usr/include/ia32/sys/psw.h target=../../sys/psw.h
@@ -55,8 +53,7 @@ link path=usr/include/ia32/sys/pte.h target=../../sys/pte.h
 link path=usr/include/ia32/sys/reg.h target=../../sys/reg.h
 link path=usr/include/ia32/sys/stack.h target=../../sys/stack.h
 link path=usr/include/ia32/sys/trap.h target=../../sys/trap.h
-link path=usr/include/ia32/sys/traptrace.h \
-    target=../../sys/traptrace.h
+link path=usr/include/ia32/sys/traptrace.h target=../../sys/traptrace.h
 file path=usr/include/stack_unwind.h
 file path=usr/include/sys/bootregs.h
 file path=usr/include/sys/debugreg.h
@@ -93,9 +90,9 @@ file path=usr/include/sys/ucode_amd.h
 file path=usr/include/sys/ucode_intel.h
 file path=usr/include/sys/x86_archext.h
 file path=usr/include/sys/xen_errno.h
-dir path=usr/platform/i86pc group=sys
-dir path=usr/platform/i86pc/include
-dir path=usr/platform/i86pc/include/sys
+dir  path=usr/platform/i86pc group=sys
+dir  path=usr/platform/i86pc/include
+dir  path=usr/platform/i86pc/include/sys
 file path=usr/platform/i86pc/include/sys/acpidev.h
 file path=usr/platform/i86pc/include/sys/amd_iommu.h
 file path=usr/platform/i86pc/include/sys/asm_misc.h
@@ -127,27 +124,15 @@ file path=usr/platform/i86pc/include/sys/vm_machparam.h
 file path=usr/platform/i86pc/include/sys/x_call.h
 file path=usr/platform/i86pc/include/sys/xc_levels.h
 file path=usr/platform/i86pc/include/sys/xsvc.h
-dir path=usr/platform/i86pc/include/vm
+dir  path=usr/platform/i86pc/include/vm
 file path=usr/platform/i86pc/include/vm/hat_i86.h
 file path=usr/platform/i86pc/include/vm/hat_pte.h
 file path=usr/platform/i86pc/include/vm/hment.h
 file path=usr/platform/i86pc/include/vm/htable.h
 file path=usr/platform/i86pc/include/vm/kboot_mmu.h
-dir path=usr/platform/i86xpv group=sys
-dir path=usr/platform/i86xpv/include
-dir path=usr/platform/i86xpv/include/sys
-file path=usr/platform/i86xpv/include/sys/balloon.h
-file path=usr/platform/i86xpv/include/sys/machprivregs.h
-file path=usr/platform/i86xpv/include/sys/xpv_impl.h
-dir path=usr/platform/i86xpv/include/vm
-file path=usr/platform/i86xpv/include/vm/seg_mf.h
-dir path=usr/share/src/uts/i86pc
+dir  path=usr/share/src/uts/i86pc
 link path=usr/share/src/uts/i86pc/sys \
     target=../../../../platform/i86pc/include/sys
 link path=usr/share/src/uts/i86pc/vm \
     target=../../../../platform/i86pc/include/vm
-dir path=usr/share/src/uts/i86xpv
-link path=usr/share/src/uts/i86xpv/sys \
-    target=../../../../platform/i86xpv/include/sys
-link path=usr/share/src/uts/i86xpv/vm \
-    target=../../../../platform/i86xpv/include/vm
+

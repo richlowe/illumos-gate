@@ -22,6 +22,8 @@
 #
 # Copyright (c) 1989, 2010, Oracle and/or its affiliates. All rights reserved.
 # Copyright 2018 Nexenta Systems, Inc.
+# Copyright 2022 Garrett D'Amore
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 #
 
 include ../Makefile.master
@@ -37,7 +39,7 @@ include ../Makefile.master
 #
 sparc_ARCHITECTURES = sun4v sun4u sparc
 
-i386_ARCHITECTURES = i86pc i86xpv intel
+i386_ARCHITECTURES = i86pc intel
 
 aarch64_ARCHITECTURES = armv8 aarch64
 
@@ -169,7 +171,7 @@ DYNHDRDIRS =	common/gssapi \
 		common/sys
 
 sparc_HDRDIRS= sun/sys
-i386_HDRDIRS= i86pc/vm i86xpv/vm
+i386_HDRDIRS= i86pc/vm
 aarch64_HDRDIRS= aarch64/asm aarch64/sys
 
 HDRDIRS= $(COMMON_HDRDIRS) $($(MACH)_HDRDIRS)

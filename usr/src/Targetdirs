@@ -27,8 +27,8 @@
 # Copyright 2016 Hans Rosenfeld <rosenfeld@grumpf.hope-2000.org>
 # Copyright 2017 Nexenta Systems, Inc.
 # Copyright 2017 RackTop Systems.
+# Copyright 2026 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2020 Joyent, Inc.
-# Copyright 2022 OmniOS Community Edition (OmniOSce) Association.
 # Copyright 2022 Garrett D'Amore <garrett@damore.org>
 #
 
@@ -72,8 +72,6 @@ i86_DIRS=			\
 	/boot/grub/bin		\
 	/platform/i86pc		\
 	/lib/libmvec		\
-	/usr/lib/xen		\
-	/usr/lib/xen/bin	\
 	/usr/share/bhyve	\
 	$(LEGACY_DIRS)		\
 	$(DIRS32)
