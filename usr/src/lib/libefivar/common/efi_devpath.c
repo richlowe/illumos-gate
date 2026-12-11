@@ -109,7 +109,7 @@ struct efi_devpath_builder {
 	int		db_finalised;
 };
 
-/* Little-endian helpers (host is amd64 / little-endian). */
+/* Little-endian helpers (the host is amd64 or aarch64, so little-endian). */
 static uint16_t
 le16r(const uint8_t *p)
 {

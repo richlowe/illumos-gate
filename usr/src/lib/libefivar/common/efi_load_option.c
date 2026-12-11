@@ -41,8 +41,8 @@
 #include "libefivar_impl.h"
 
 /*
- * Helpers to read/write little-endian fields from an unaligned byte
- * buffer.  The host (amd64) is little-endian so a memcpy is enough.
+ * Helpers to read/write little-endian fields from an unaligned byte buffer.
+ * The host is (amd64 or aarch64) little-endian so a memcpy is enough.
  */
 static uint16_t
 le16_read(const uint8_t *p)

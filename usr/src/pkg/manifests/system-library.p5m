@@ -291,6 +291,8 @@ file path=lib/libdoor.so.1
 file path=lib/libdwarf.so.1
 link path=lib/libefi.so target=libefi.so.1
 file path=lib/libefi.so.1
+$(aarch64_ONLY)link path=lib/libefivar.so target=libefivar.so.1
+$(aarch64_ONLY)file path=lib/libefivar.so.1
 link path=lib/libelf.so target=libelf.so.1
 file path=lib/libelf.so.1
 link path=lib/libelfsign.so target=libelfsign.so.1
@@ -879,6 +881,8 @@ link path=usr/lib/libdoor.so.1 target=../../lib/libdoor.so.1
 link path=usr/lib/libdwarf.so.1 target=../../lib/libdwarf.so.1
 link path=usr/lib/libefi.so target=../../lib/libefi.so.1
 link path=usr/lib/libefi.so.1 target=../../lib/libefi.so.1
+$(aarch64_ONLY)link path=usr/lib/libefivar.so target=../../lib/libefivar.so.1
+$(aarch64_ONLY)link path=usr/lib/libefivar.so.1 target=../../lib/libefivar.so.1
 link path=usr/lib/libelf.so target=../../lib/libelf.so.1
 link path=usr/lib/libelf.so.1 target=../../lib/libelf.so.1
 link path=usr/lib/libexacct.so target=./libexacct.so.1
