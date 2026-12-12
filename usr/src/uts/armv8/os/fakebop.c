@@ -182,13 +182,13 @@ boot_compinfo(int fd, struct compinfo *cbp)
 void
 bop_relocate(void)
 {
-	caddr_t vaddr;
-
-	if (xbootp == NULL)
+	if (xbootp == NULL) {
 		return;
+	}
 
 	if (xbootp->bi_fdt != 0) {
 #if defined(_USE_FDT)
+		caddr_t vaddr;
 		size_t sz;
 
 		if (fdt_check_header((const void *)xbootp->bi_fdt) != 0)
