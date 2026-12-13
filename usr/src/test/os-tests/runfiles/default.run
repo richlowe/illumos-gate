@@ -37,10 +37,11 @@ tests = [
 	'odirectory.32',
 	'close_range.32',
 	'clock_gettime.32',
+	'getcontext_extd.32',
+	'lwp_mutex_wakeup.32',
 	'statvfs.32',
 	'syncfs.32',
 	'ucontext.32',
-	'getcontext_extd.32',
 	'writev.32'
 	]
 
@@ -50,10 +51,11 @@ tests = [
 	'odirectory.64',
 	'close_range.64',
 	'clock_gettime.64',
+	'getcontext_extd.64',
+	'lwp_mutex_wakeup.64',
 	'statvfs.64',
 	'syncfs.64',
 	'ucontext.64',
-	'getcontext_extd.64',
 	'writev.64'
 	]
 

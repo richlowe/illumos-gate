@@ -23,8 +23,6 @@ dir  path=platform/ARMH,sbbr/kernel
 dir  path=platform/ARMH,sbbr/kernel/$(ARCH)
 file path=platform/ARMH,sbbr/kernel/$(ARCH)/unix mode=0755 \
     pkg.depend.bypass-generate=dtracestubs
-dir  path=platform/ARMH,sbbr/kernel/drv
-dir  path=platform/ARMH,sbbr/kernel/drv/$(ARCH)
 dir  path=platform/ARMH,sbbr/kernel/misc
 dir  path=platform/ARMH,sbbr/kernel/misc/$(ARCH)
 file path=platform/ARMH,sbbr/kernel/misc/$(ARCH)/platmod mode=0755

@@ -44,6 +44,7 @@ $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/door_kernel_only.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/eventfd.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/fifo-tvnsec.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/getcontext_extd.32 mode=0555
+$(MULTILIB_ONLY)file path=opt/os-tests/tests/32/lwp_mutex_wakeup.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/odirectory.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/statvfs.32 mode=0555
 $(MULTILIB_ONLY)file path=opt/os-tests/tests/32/syncfs.32 mode=0555
@@ -56,6 +57,7 @@ file path=opt/os-tests/tests/64/door_kernel_only.64 mode=0555
 file path=opt/os-tests/tests/64/eventfd.64 mode=0555
 file path=opt/os-tests/tests/64/fifo-tvnsec.64 mode=0555
 file path=opt/os-tests/tests/64/getcontext_extd.64 mode=0555
+file path=opt/os-tests/tests/64/lwp_mutex_wakeup.64 mode=0555
 file path=opt/os-tests/tests/64/odirectory.64 mode=0555
 file path=opt/os-tests/tests/64/statvfs.64 mode=0555
 file path=opt/os-tests/tests/64/syncfs.64 mode=0555

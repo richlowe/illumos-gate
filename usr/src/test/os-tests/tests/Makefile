@@ -74,6 +74,7 @@ PROGS = \
 	door_kernel_only \
 	eventfd \
 	fifo-tvnsec \
+	lwp_mutex_wakeup \
 	odirectory \
 	getcontext_extd \
 	ucontext \
@@ -101,6 +102,9 @@ close_range.64 :=	CSTD = $(CSTD_GNU17)
 
 fifo-tvnsec.32 :=	CSTD = $(CSTD_GNU99)
 fifo-tvnsec.64 :=	CSTD = $(CSTD_GNU99)
+
+lwp_mutex_wakeup.32 :=	CSTD = $(CSTD_GNU17)
+lwp_mutex_wakeup.64 :=	CSTD = $(CSTD_GNU17)
 
 ucontext.32 :=		SMOFF += unreachable
 ucontext.64 :=		SMOFF += unreachable
