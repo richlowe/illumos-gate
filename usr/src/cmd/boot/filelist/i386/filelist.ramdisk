@@ -17,6 +17,7 @@ etc/ppt_aliases
 etc/rtc_config
 etc/system
 etc/system.d
+etc/usb/config_map.conf
 etc/hostid
 etc/versions
 kernel
