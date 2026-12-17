@@ -49,6 +49,7 @@ file path=platform/armv8/kernel/drv/$(ARCH)/acpipwrbtn
 file path=platform/armv8/kernel/drv/$(ARCH)/arm_gtmr
 file path=platform/armv8/kernel/drv/$(ARCH)/cpudrv
 file path=platform/armv8/kernel/drv/$(ARCH)/cpunex
+file path=platform/armv8/kernel/drv/$(ARCH)/efi
 file path=platform/armv8/kernel/drv/$(ARCH)/efifb
 file path=platform/armv8/kernel/drv/$(ARCH)/gicthree
 file path=platform/armv8/kernel/drv/$(ARCH)/gictwo
@@ -60,6 +61,7 @@ file path=platform/armv8/kernel/drv/$(ARCH)/simple-bus
 file path=platform/armv8/kernel/drv/acpiged.conf
 file path=platform/armv8/kernel/drv/acpipwrbtn.conf
 file path=platform/armv8/kernel/drv/cpudrv.conf
+file path=platform/armv8/kernel/drv/efi.conf
 file path=platform/armv8/kernel/drv/ns16550a.conf
 dir  path=platform/armv8/kernel/misc
 dir  path=platform/armv8/kernel/misc/$(ARCH)
@@ -80,6 +82,7 @@ file path=usr/lib/devfsadm/linkmod/SUNW_misc_link_aarch64.so
 file path=usr/share/man/man4d/acpipcc.4d
 file path=usr/share/man/man4d/devfdt.4d
 file path=usr/share/man/man4d/ecam.4d
+file path=usr/share/man/man4d/efi.4d
 file path=usr/share/man/man4d/simple-bus.4d
 driver name=acpiged alias=ACPI0013
 driver name=acpinex alias=acpivirtnex
@@ -132,6 +135,7 @@ driver name=cpudrv \
 driver name=cpunex
 driver name=devfdt perms="* 0400 root sys"
 driver name=ecam alias=pci-host-ecam-generic
+driver name=efi perms="* 0600 root sys" devlink=type=ddi_pseudo;name=efi\t\M0
 driver name=efifb
 driver name=gicthree alias=arm,gic-v3
 driver name=gictwo \

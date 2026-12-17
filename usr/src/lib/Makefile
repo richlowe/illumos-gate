@@ -309,6 +309,7 @@ sparc_SUBDIRS=		\
 
 aarch64_SUBDIRS=	\
 	lib9p		\
+	libefivar	\
 	libfdisk	\
 	libsaveargs
 
