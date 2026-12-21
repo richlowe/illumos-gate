@@ -28,6 +28,7 @@
  * Copyright 2017 RackTop Systems.
  * Copyright 2017 Hayashi Naoyuki
  * Copyright 2018 OmniOS Community Edition (OmniOSce) Association.
+ * Copyright 2026 Oxide Computer Company
  */
 
 /*
@@ -1675,6 +1676,11 @@ zpool_disable_datasets(zpool_handle_t *zhp, boolean_t force)
 	 */
 	sharearg.zhandle_arr = datasets;
 	sharearg.zhandle_len = used;
+	/*
+	 * The handle may still be set up for another pool's datasets, and
+	 * unshare_one() finds shares only in that set.
+	 */
+	zfs_uninit_libshare(hdl);
 	ret = zfs_init_libshare_arg(hdl, SA_INIT_SHARE_API_SELECTIVE,
 	    &sharearg);
 	if (ret != 0)
