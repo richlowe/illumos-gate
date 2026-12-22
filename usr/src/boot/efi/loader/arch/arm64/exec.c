@@ -61,6 +61,8 @@ extern int bi_load(char *args, vm_offset_t *modulep, vm_offset_t *kernendp);
 static int elf64_exec(struct preloaded_file *amp);
 static int elf64_loadfile_(char *filename, uint64_t dest,
     struct preloaded_file **result);
+extern const void *efi_get_fdtp(void);
+extern size_t fdtutil_fdt_size(const void *fdtp);
 
 static
 struct file_format arm64_elf = {
@@ -391,10 +393,11 @@ find_property_value(const char *cmd, const char *name, const char **value,
 static int
 elf64_exec(struct preloaded_file *fp)
 {
-	vm_offset_t modulep, kernendp;
+	vm_offset_t modulep, kernendp, envp;
+	const void *dtbp = NULL;
 	vm_offset_t clean_addr;
-	size_t clean_size;
 	struct file_metadata *md;
+	struct preloaded_file *xp;
 	Elf_Ehdr *ehdr;
 	int err;
 	int rv;
@@ -451,10 +454,7 @@ elf64_exec(struct preloaded_file *fp)
 			printf("can't determine firmware table type\n");
 			return (EFTYPE);
 		} else {
-			uint64_t dtbp;
-			extern const void *efi_get_fdtp(void);
-
-			if ((dtbp = (uint64_t)efi_get_fdtp()) == 0) {
+			if ((dtbp = efi_get_fdtp()) == NULL) {
 				printf("can't retrieve FDT pointer\n");
 				return (EFTYPE);
 			}
@@ -492,11 +492,26 @@ elf64_exec(struct preloaded_file *fp)
 
 	dev_cleanup();
 
-	/* Clean D-cache under kernel area and invalidate whole I-cache */
-	clean_addr = (vm_offset_t)efi_translate(fp->f_addr);
-	clean_size = (vm_offset_t)efi_translate(kernendp) - clean_addr;
+	/* Clean D-cache under each loaded object */
+	for (xp = file_findfile(NULL, NULL); xp != NULL; xp = xp->f_next) {
+		clean_addr = (vm_offset_t)efi_translate(xp->f_addr);
+		cpu_flush_dcache((void *)clean_addr, xp->f_size);
+	}
 
-	cpu_flush_dcache((void *)clean_addr, clean_size);
+	/* Environment and module metadata, built by bi_load() */
+	md = file_findmetadata(fp, MODINFOMD_ENVP);
+	if (md != NULL)
+		bcopy(md->md_data, &envp, sizeof (envp));
+	else
+		envp = modulep;
+	clean_addr = (vm_offset_t)efi_translate(envp);
+	cpu_flush_dcache((void *)clean_addr, kernendp - envp);
+
+	/* Writable FDT copy, passed to the kernel via bootinfo */
+	if (dtbp != NULL)
+		cpu_flush_dcache(dtbp, fdtutil_fdt_size(dtbp));
+
+	/* Invalidate whole I-cache */
 	cpu_inval_icache(NULL, 0);
 
 	(*entry)(modulep);
