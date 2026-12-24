@@ -10,6 +10,7 @@
  */
 
 /* Copyright 2023 Richard Lowe */
+/* Copyright 2026 Michael van der Westhuizen */
 
 /*
  * CPU Identification
@@ -125,6 +126,7 @@ static const struct cpu_partno cpu_parts_fujitsu[] = {
 };
 
 static const struct cpu_partno cpu_parts_apple[] = {
+	{ MIDR_PART_APPLE_VIRTUAL,		"Virtual" },
 	{ MIDR_PART_APPLE_M1_ICESTORM,		"M1 (Icestorm)" },
 	{ MIDR_PART_APPLE_M1_FIRESTORM,		"M1 (Firestorm)" },
 	{ MIDR_PART_APPLE_M1_ICESTORM_PRO,	"M1 Pro (Icestorm)" },
