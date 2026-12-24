@@ -16,7 +16,7 @@
 #
 # Copyright (c) 2013, Nexenta Systems Inc. All rights reserved.
 # Copyright 2022 MNX Cloud, Inc.
-# Copyright 2024 Michael van der Westhuizen
+# Copyright 2026 Michael van der Westhuizen
 #
 
 #
@@ -42,6 +42,8 @@ file path=usr/share/man/man4d/vioif.4d
 driver name=vioif perms="* 0666 root sys" \
     alias=pci1af4,1 \
     alias=pci1af4,1000,p \
+    alias=pci1af4,1041 \
+    alias=pciex1af4,1041 \
     alias=virtio-mmio,1,net
 license lic_CDDL license=lic_CDDL
 license usr/src/uts/common/io/vioif/THIRDPARTYLICENSE \
