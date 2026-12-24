@@ -167,7 +167,17 @@ set_lock_byte(volatile uint8_t *__lockp)
 	    "membar #LoadLoad"
 	    : "=r" (__value), "+m" (*__lockp));
 #elif defined(__aarch64__)
-	/* XXXARM: this needs to be implemented properly */
+	/*
+	 * This must be a full barrier, as xchgb is on x86 and ldstub is under
+	 * TSO on SPARC: mutex_lock_queue() stores mutex_waiters and then tries
+	 * the lock byte, while mutex_unlock_queue() clears the lock byte and
+	 * then looks at the waiters, in the same lock word.  The builtin alone
+	 * (ldxrb/stxrb, then dmb) lets the store of mutex_waiters become
+	 * visible after the lock byte was read; the unlocker can then see no
+	 * waiters and wake nobody while the waiter parks, and the wakeup is
+	 * lost.  Hence the barrier before it, too.
+	 */
+	__atomic_thread_fence(__ATOMIC_SEQ_CST);
 	__value = (uint8_t)__sync_lock_test_and_set(__lockp, 1);
 #else
 #error	"port me"
