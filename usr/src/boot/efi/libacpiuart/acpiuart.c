@@ -38,7 +38,12 @@
 
 /*
  * ACPICA is woefully out of date, so for now we define our own copy of the SPCR
+ *
+ * The table is byte-packed: Interrupt is a UINT32 at offset 54. Without the
+ * pragma the compiler aligns it to 56 and every field after it (baud rate,
+ * parity, stop bits, ...) is read two bytes too far on.
  */
+#pragma pack(1)
 typedef struct
 {
 	ACPI_TABLE_HEADER	Header;
@@ -67,6 +72,14 @@ typedef struct
 	UINT16			NamepathOffset;
 	/* NamespaceString[] */
 } ACPI_TABLE_SPCR_V4;
+#pragma pack()
+
+/* BEGIN CSTYLED */
+_Static_assert(__builtin_offsetof(ACPI_TABLE_SPCR_V4, BaudRate) == 58,
+    "SPCR BaudRate must be at offset 58");
+_Static_assert(__builtin_offsetof(ACPI_TABLE_SPCR_V4, NamepathOffset) == 86,
+    "SPCR NamepathOffset must be at offset 86");
+/* END CSTYLED */
 
 typedef struct {
 	char			sd_acpi_name[128];
