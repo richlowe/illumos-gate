@@ -10,6 +10,7 @@
  */
 
 /* Copyright 2023 Richard Lowe */
+/* Copyright 2026 Michael van der Westhuizen */
 
 #ifndef _SYS_CPUID_H
 #define	_SYS_CPUID_H
@@ -130,6 +131,7 @@ extern "C" {
 #define	MIDR_PART_FUJITSU_A64FX	0x001
 
 /* Apple */
+#define	MIDR_PART_APPLE_VIRTUAL			0x000
 #define	MIDR_PART_APPLE_M1_ICESTORM		0x022
 #define	MIDR_PART_APPLE_M1_FIRESTORM		0x023
 #define	MIDR_PART_APPLE_M1_ICESTORM_PRO		0x024
