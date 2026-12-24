@@ -12,7 +12,7 @@
 #
 # Copyright 2019 Nexenta by DDN, Inc. All rights reserved.
 # Copyright 2022 RackTop Systems, Inc.
-# Copyright 2024 Michael van der Westhuizen
+# Copyright 2026 Michael van der Westhuizen
 #
 
 #
@@ -35,5 +35,7 @@ dir  path=usr/share/man/man4d
 file path=usr/share/man/man4d/vioscsi.4d
 driver name=vioscsi class=scsi-self-identifying \
     alias=pci1af4,1004 \
+    alias=pci1af4,1048 \
+    alias=pciex1af4,1048 \
     alias=virtio-mmio,1,scsi
 license lic_CDDL license=lic_CDDL
