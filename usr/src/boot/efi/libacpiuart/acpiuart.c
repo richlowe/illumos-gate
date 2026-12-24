@@ -39,6 +39,7 @@
 /*
  * ACPICA is woefully out of date, so for now we define our own copy of the SPCR
  */
+#pragma pack(1)
 typedef struct
 {
 	ACPI_TABLE_HEADER	Header;
@@ -67,6 +68,10 @@ typedef struct
 	UINT16			NamepathOffset;
 	/* NamespaceString[] */
 } ACPI_TABLE_SPCR_V4;
+#pragma pack()
+
+CTASSERT(__builtin_offsetof(ACPI_TABLE_SPCR_V4, BaudRate) == 58);
+CTASSERT(__builtin_offsetof(ACPI_TABLE_SPCR_V4, NamepathOffset) == 86);
 
 typedef struct {
 	char			sd_acpi_name[128];
