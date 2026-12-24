@@ -37,11 +37,16 @@ codesign/signit
 codesign/signproto
 cpcgen/cpcgen
 cscope-fast/cscope-fast
+ctf/ctfconvert/aarch64/ctfconvert
 ctf/ctfconvert/i386/ctfconvert
+ctf/ctfdiff/aarch64/ctfdiff
 ctf/ctfdiff/i386/ctfdiff
+ctf/ctfdump/aarch64/ctfdump
 ctf/ctfdump/i386/ctfdump
+ctf/ctfmerge/aarch64/ctfmerge
 ctf/ctfmerge/i386/ctfmerge
 ctf/ctfstrip/ctfstrip
+ctf/stabs/aarch64/ctfstabs
 ctf/stabs/i386/ctfstabs
 cw/cw
 elfextract/elfextract
