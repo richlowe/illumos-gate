@@ -230,6 +230,7 @@ NOSYMSORT	usr/lib/libnisdb\.so\.2				# C++
 # from the dependency check as well.
 NOSYMSORT	lib/libm.so.0
 NOSYMSORT	lib/libsqlite-sys.so.2.8.15
+NOSYMSORT	opt/libc-tests/tests/64/strtox.64
 NOSYMSORT	usr/bin/sleep
 NOSYMSORT	usr/bin/vmstat
 NOSYMSORT	usr/lib/libdtrace.so.1
@@ -339,6 +340,7 @@ NO_COMMENT	^usr/lib/amd64/libstanddisasm\.so
 NO_COMMENT	^usr/lib/amd64/libstandsaveargs\.so
 NO_COMMENT	^usr/lib/amd64/libstanddisasm\.so
 NO_COMMENT	^usr/lib/libstanddisasm\.so
+NO_COMMENT	^usr/lib/libstandsaveargs\.so
 
 # closed binaries predate -ztype=kmod
 NOT_KMOD	^kernel/drv/amd64/acpi_toshiba
