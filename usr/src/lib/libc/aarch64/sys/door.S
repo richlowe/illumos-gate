@@ -87,6 +87,16 @@ door_restart:
 	SYSTRAP_RVAL1(door)
 	b.cs	2f			/* errno is set */
 
+	/*
+	 * We're serving a door_call, on a stack the kernel has reset to its
+	 * base.  The frame pointer still holds the frame of whatever called
+	 * door_return() last time, which this call's frames overwrite; left
+	 * alone, the frame chain of the server function would lead back into
+	 * itself, and a stack walk (printstack() in an abort handler, say)
+	 * would never end.  Make the server function the outermost frame.
+	 */
+	mov	x29, xzr
+
 	ldr	w2, [sp, #DOOR_SERVERS]
 	cbnz	w2, 1f
 
