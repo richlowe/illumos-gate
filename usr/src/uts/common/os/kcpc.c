@@ -60,6 +60,8 @@ int		kcpc_cpuctx;		/* number of cpu-specific contexts */
 
 int kcpc_counts_include_idle = 1; /* Project Private /etc/system variable */
 
+extern int modrootloaded;
+
 /*
  * These are set when a PCBE module is loaded.
  */
@@ -128,12 +130,20 @@ static const struct ctxop_template kcpc_ctxop_tpl = {
  * Perform one-time initialization of kcpc framework.
  * This function performs the initialization only the first time it is called.
  * It is safe to call it multiple times.
+ *
+ * The platform pcbe module lives in /usr/kernel/pcbe, which isn't in the boot
+ * archive.  Something can call this before the root file system is mounted:
+ * when the boot device's path has changed, ZFS attaches the whole device tree
+ * while looking for it, and that loads the cpc driver.  A failed load then is
+ * not final; the next call after root is mounted tries again.
  */
 int
 kcpc_init(void)
 {
 	long hash;
+	int error;
 	static uint32_t kcpc_initialized = 0;
+	static boolean_t kcpc_locks_initialized = B_FALSE;
 
 	/*
 	 * We already tried loading platform pcbe module and failed
@@ -147,15 +157,28 @@ kcpc_init(void)
 	if (atomic_cas_32(&kcpc_initialized, 0, 1) != 0)
 		return (0);
 
-	rw_init(&kcpc_cpuctx_lock, NULL, RW_DEFAULT, NULL);
-	for (hash = 0; hash < CPC_HASH_BUCKETS; hash++)
-		mutex_init(&kcpc_ctx_llock[hash],
-		    NULL, MUTEX_DRIVER, (void *)(uintptr_t)15);
+	if (!kcpc_locks_initialized) {
+		rw_init(&kcpc_cpuctx_lock, NULL, RW_DEFAULT, NULL);
+		for (hash = 0; hash < CPC_HASH_BUCKETS; hash++)
+			mutex_init(&kcpc_ctx_llock[hash],
+			    NULL, MUTEX_DRIVER, (void *)(uintptr_t)15);
+		kcpc_locks_initialized = B_TRUE;
+	}
 
 	/*
 	 * Load platform-specific pcbe module
 	 */
-	kcpc_pcbe_error = kcpc_hw_load_pcbe();
+	error = kcpc_hw_load_pcbe();
+	if (error != 0 && !modrootloaded) {
+		/*
+		 * The module may just not be readable yet; let a later
+		 * call try again.
+		 */
+		membar_producer();
+		kcpc_initialized = 0;
+		return (-1);
+	}
+	kcpc_pcbe_error = error;
 
 	return (kcpc_pcbe_error == 0 ? 0 : -1);
 }
