@@ -335,6 +335,7 @@ COMMON_SUBDIRS=	\
 	renice		\
 	rm		\
 	rmdir		\
+	rmformat	\
 	rmmount		\
 	rmvolmgr	\
 	rmt		\
@@ -464,7 +465,6 @@ $(ENABLE_JAVA)COMMON_SUBDIRS += $(JAVA_SUBDIRS)
 # bnu - uses FILE internals not available to LP64
 # latencytop - needs glib
 # powertop - not ported
-# rmformat - not ported (or useful?)
 #
 # cpc - not ported (nor libcpc)
 # csh - not 64bit clean
@@ -495,7 +495,6 @@ $(NOT_AARCH64_BLD)COMMON_SUBDIRS +=	\
 	powertop	\
 	prtdiag		\
 	refer		\
-	rmformat	\
 	sh		\
 	srchtxt		\
 	tbl		\
