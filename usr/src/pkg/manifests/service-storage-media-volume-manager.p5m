@@ -40,7 +40,7 @@ dir  path=lib/svc/method variant.opensolaris.zone=global
 file path=lib/svc/method/svc-rmvolmgr mode=0555 variant.opensolaris.zone=global
 dir  path=usr group=sys
 dir  path=usr/bin
-$(not_aarch64)file path=usr/bin/rmformat mode=4555
+file path=usr/bin/rmformat mode=4555
 file path=usr/bin/rmmount mode=0555
 link path=usr/bin/rmumount target=./rmmount
 file path=usr/bin/volcheck mode=0555

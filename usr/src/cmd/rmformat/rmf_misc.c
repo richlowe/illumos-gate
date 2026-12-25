@@ -763,7 +763,7 @@ write_sunos_label(int32_t fd, int32_t media_type)
 		/* SPARC and x86 fd drivers use fdc_medium differently */
 #if defined(__sparc)
 		mult_factor = (fdchar.fdc_medium) ? 2 : 1;
-#elif defined(__x86)
+#elif defined(__x86) || defined(__aarch64__)
 		mult_factor = (fdchar.fdc_medium == 5) ? 2 : 1;
 #else
 #error  No Platform defined
@@ -890,7 +890,7 @@ write_sunos_label(int32_t fd, int32_t media_type)
 static void
 intr_sig_handler()
 {
-	char c;
+	int c;
 
 	(void) fprintf(stderr, gettext(global_intr_msg));
 	(void) fprintf(stderr,
