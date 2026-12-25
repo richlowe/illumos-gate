@@ -1316,7 +1316,7 @@ write_default_label(smedia_handle_t handle, int32_t fd)
 }
 
 #else /* !sparc */
-#ifdef i386
+#if defined(i386) || defined(__aarch64__)
 
 void
 write_default_label(smedia_handle_t handle, int32_t fd)
@@ -1485,7 +1485,7 @@ write_default_label(smedia_handle_t handle, int32_t fd)
 	}
 }
 
-#else	/* !i386 */
+#else	/* !i386 && !__aarch64__ */
 
 #error One of sparc or i386 must be defined!
 
@@ -1515,7 +1515,7 @@ overwrite_metadata(int32_t fd, smedia_handle_t handle)
 	diskaddr_t sol_offset = 0;
 	int i, ret;
 	struct extvtoc t_vtoc;
-#ifdef i386
+#if defined(i386) || defined(__aarch64__)
 	diskaddr_t sol_size = 0;
 	int32_t active = 0;
 #endif /* i386 */
@@ -1530,7 +1530,7 @@ overwrite_metadata(int32_t fd, smedia_handle_t handle)
 			if ((fdisk.part[i].systid == UNUSED) ||
 			    (fdisk.part[i].systid == 0))
 				continue;
-#ifdef i386
+#if defined(i386) || defined(__aarch64__)
 			if (fdisk.part[i].systid == SUNIXOS ||
 			    fdisk.part[i].systid == SUNIXOS2) {
 				if (!sol_offset) {
