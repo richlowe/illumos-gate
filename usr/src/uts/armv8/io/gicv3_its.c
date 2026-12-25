@@ -1432,19 +1432,22 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
     ddi_dma_handle_t *dma_hdlp, ddi_acc_handle_t *acc_hdlp)
 {
 	uint64_t baser_val, readback;
-	uint32_t pgsz_idx;
+	uint32_t pgsz_idx, min_pgsz_idx = GITS_BASER_PGSZ_4K;
 	size_t entry_sz, table_sz, page_sz;
 	uint32_t num_pages;
+	boolean_t retried = B_FALSE;
 
 	baser_val = its_read64(sc, GITS_BASERn(baser_idx));
 	entry_sz = GITS_BASERn_ENTRY_SZ_VAL(baser_val);
+
+retry:
 
 	/*
 	 * Try page sizes in order: 4K, 16K, 64K.
 	 * Each BASERn.Size field is 8 bits, encoding (num_pages - 1),
 	 * so the maximum is 256 pages at the chosen page size.
 	 */
-	for (pgsz_idx = GITS_BASER_PGSZ_4K;
+	for (pgsz_idx = min_pgsz_idx;
 	    pgsz_idx <= GITS_BASER_PGSZ_64K; pgsz_idx++) {
 		page_sz = gicv3_its_pgsz_to_bytes(pgsz_idx);
 		table_sz = P2ROUNDUP(num_entries * entry_sz, page_sz);
@@ -1495,11 +1498,30 @@ gicv3_its_alloc_table(gicv3_its_state_t *sc, uint32_t baser_idx,
 	 * in which case we retry with non-cacheable settings.
 	 *
 	 * The hardware may also reject the requested page size and
-	 * report a smaller one.  If this happens, the DMA memory we
-	 * allocated (aligned to the requested page size) doesn't
-	 * match what the ITS will use, so we must fail.
+	 * report the one it supports instead (KVM's emulated ITS, for
+	 * instance, only implements 64K pages).  The DMA memory we
+	 * allocated (sized and aligned for the requested page size)
+	 * doesn't match what the ITS will use, so free it and start
+	 * again at the page size the hardware reported.  Only do this
+	 * once, and only if that page size is one we know.
 	 */
 	readback = its_read64(sc, GITS_BASERn(baser_idx));
+
+	if (GITS_BASERn_PGSZ_VAL(readback) != pgsz_idx &&
+	    !retried && GITS_BASERn_PGSZ_VAL(readback) <= GITS_BASER_PGSZ_64K) {
+		uint32_t hw_pgsz_idx = GITS_BASERn_PGSZ_VAL(readback);
+
+		dev_err(sc->its_dip, CE_NOTE, "!BASERn[%u]: hardware "
+		    "rejected page size %u, retrying with %u",
+		    baser_idx, pgsz_idx, hw_pgsz_idx);
+		its_write64(sc, GITS_BASERn(baser_idx),
+		    readback & ~GITS_BASERn_Valid);
+		gicv3_contig_free(dma_hdlp, acc_hdlp);
+		*vap = NULL;
+		min_pgsz_idx = hw_pgsz_idx;
+		retried = B_TRUE;
+		goto retry;
+	}
 
 	if (GITS_BASERn_PGSZ_VAL(readback) != pgsz_idx) {
 		dev_err(sc->its_dip, CE_WARN,
