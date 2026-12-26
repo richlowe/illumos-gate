@@ -1172,6 +1172,29 @@ i_ddi_interrupt_domain(dev_info_t *dip)
  * property.  The RID is bits [23:8] of the first cell (phys_hi):
  *   (bus << 8) | (dev << 3) | func
  *
+ * A conventional PCI bridge rewrites the requester ID of MSI
+ * transactions from devices behind it to its own BDF, so the RID
+ * such a device presents to the MSI controller is the bridge's,
+ * not its own.  With nested bridges the topmost one wins, as each
+ * rewrites again.  A PCIe-to-PCI bridge aliases to devfn 0 on its
+ * secondary bus rather than to its own BDF, otherwise the same rules
+ * apply.
+ *
+ * We don't reason about how to derive the RID here, deferring to the
+ * breadcrumbs that pci_boot left for us in the optional
+ * "illumos,rid-derivation" property:
+ * - "bridge-primary" means we should treat this as the conventional
+ *   PCI-to-PCI case.
+ * - "bridge-secondary" means that we should treat this as the
+ *   PCIe-to-PCI case.
+ * - Anything else means that we should not adjust the RID at this point
+ *   in the walk - if the whole ancestor hierarchy has no
+ *   "illumos,rid-derivation" properties (the native PCIe case), then we
+ *   end up just using the device's own BDF.
+ *
+ * When we add hotplug support we must also be careful to set the
+ * "illumos,rid-derivation" property on hotplugged bridges.
+ *
  * This is intentionally open-coded to avoid a dependency on PCI modules
  * from the core DDI interrupt code.
  *
@@ -1180,12 +1203,74 @@ i_ddi_interrupt_domain(dev_info_t *dip)
 static int
 i_ddi_get_msi_rid(dev_info_t *dip, uint16_t *ridp)
 {
+	dev_info_t *p;
+	dev_info_t *alias = NULL;
+	boolean_t alias_secondary = B_FALSE;
 	int *reg;
 	uint_t reglen;
 
+	/*
+	 * Walk to the topmost aliasing bridge above the device, if any.
+	 *
+	 * Its derivation is the requester ID the MSI controller will see.
+	 */
+	for (p = ddi_get_parent(dip); p != NULL; p = ddi_get_parent(p)) {
+		char *deriv;
+
+		if (ddi_prop_lookup_string(DDI_DEV_T_ANY, p,
+		    DDI_PROP_DONTPASS, "illumos,rid-derivation",
+		    &deriv) != DDI_PROP_SUCCESS) {
+			continue;
+		}
+
+		if (strcmp(deriv, "bridge-primary") == 0) {
+			alias = p;
+			alias_secondary = B_FALSE;
+		} else if (strcmp(deriv, "bridge-secondary") == 0) {
+			alias = p;
+			alias_secondary = B_TRUE;
+		}
+
+		ddi_prop_free(deriv);
+	}
+
+	/*
+	 * If we have a topmost PCIe-to-PCI bridge we need to use the
+	 * devfn 0 BDF for MSI RID derivation - just derive that RID
+	 * from the start of the bus range and return it directly.
+	 */
+	if (alias != NULL && alias_secondary) {
+		int *range;
+		uint_t rangelen;
+
+		if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, alias,
+		    DDI_PROP_DONTPASS, "bus-range", &range,
+		    &rangelen) != DDI_PROP_SUCCESS) {
+			return (-1);
+		}
+
+		if (rangelen < 1) {
+			ddi_prop_free(range);
+			return (-1);
+		}
+
+		*ridp = (uint16_t)(range[0] << 8);
+		ddi_prop_free(range);
+		return (0);
+	}
+
+	/*
+	 * If we have a conventional PCI bridge above this device, then
+	 * use that bridge BDF instead of our device BDF for RID derivation.
+	 */
+	if (alias != NULL) {
+		dip = alias;
+	}
+
 	if (ddi_prop_lookup_int_array(DDI_DEV_T_ANY, dip,
-	    DDI_PROP_DONTPASS, "reg", &reg, &reglen) != DDI_PROP_SUCCESS)
+	    DDI_PROP_DONTPASS, "reg", &reg, &reglen) != DDI_PROP_SUCCESS) {
 		return (-1);
+	}
 
 	if (reglen < 1) {
 		ddi_prop_free(reg);
