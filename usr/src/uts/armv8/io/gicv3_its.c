@@ -168,29 +168,52 @@ typedef struct gicits_vec {
 } gicits_vec_t;
 
 /*
- * Per-device MSI state.
+ * Shared ITS device state, keyed by DeviceID.
  *
- * Tracks the ITT, LPI allocations, and per-vector mappings for a single
- * PCI device.  ALLOC creates one and links it onto the ITS's device list.
- * ENABLE/DISABLE manipulate individual vectors.  FREE tears it all down.
+ * Normally one PCI device owns a DeviceID outright.  Devices behind a
+ * conventional PCI bridge do not: the bridge rewrites the requester ID
+ * of everything behind it to its own, so several PCI devices present
+ * the same DeviceID to the ITS and must share one device table entry
+ * and ITT - the devices, however, have disjoint EventID ranges.
  *
- * Only one ALLOC per device is permitted (enforced with VERIFY).
+ * This structure models that shared entry.
+ */
+typedef struct gicits_shared {
+	list_node_t		gs_node;	/* linkage on its_shared */
+	uint32_t		gs_devid;	/* DeviceID */
+	uint32_t		gs_refcnt;	/* sharers */
+
+	/* ITT (DMA memory, 256-byte aligned, hardware-opaque) */
+	caddr_t			gs_itt;		/* ITT VA */
+	uint64_t		gs_itt_pa;	/* ITT PA */
+	size_t			gs_itt_sz;	/* allocation size (bytes) */
+	uint8_t			gs_itt_bits;	/* log2(entries) for MAPD */
+	ddi_dma_handle_t	gs_itt_dmah;
+	ddi_acc_handle_t	gs_itt_acch;
+} gicits_shared_t;
+
+/*
+ * Per-device MSI state: one device's allocation.
+ *
+ * Tracks LPI allocations and per-vector mappings for a single PCI
+ * device.
+ *
+ * ALLOC creates one of these structures and links it onto the ITS's
+ * device list.  ENABLE/DISABLE manipulate individual vectors.  FREE
+ * releases these resources, then releases the shared DeviceID entry
+ * when the last sharer disappears.
+ *
+ * Only one ALLOC per device is permitted.
  */
 typedef struct gicits_dev_state {
 	list_node_t		ds_node;	/* linkage on its_devs */
 	dev_info_t		*ds_rdip;	/* owning PCI device */
 	uint32_t		ds_devid;	/* DeviceID */
+	gicits_shared_t		*ds_shared;	/* shared ITS entry */
 	int			ds_type;	/* DDI_INTR_TYPE_MSI[X] */
 	uint32_t		ds_nalloc;	/* vectors allocated */
+	uint32_t		ds_eventid_base; /* first EventID */
 	uint32_t		ds_inum_base;	/* starting inum from ALLOC */
-
-	/* ITT (DMA memory, 256-byte aligned, hardware-opaque) */
-	caddr_t			ds_itt;		/* ITT VA */
-	uint64_t		ds_itt_pa;	/* ITT PA */
-	size_t			ds_itt_sz;	/* allocation size (bytes) */
-	uint8_t			ds_itt_bits;	/* log2(entries) for MAPD */
-	ddi_dma_handle_t	ds_itt_dmah;
-	ddi_acc_handle_t	ds_itt_acch;
 
 	/* Per-vector state (one per allocated interrupt) */
 	gicits_vec_t		*ds_vecs;
@@ -246,6 +269,7 @@ typedef struct gicv3_its_state {
 
 	/* Per-device state */
 	list_t			its_devs;		/* gicits_dev_state_t */
+	list_t			its_shared;		/* gicits_shared_t */
 	kmutex_t		its_dev_lock;
 
 	/* Global list linkage (in parent GICv3's its_list) */
@@ -332,6 +356,29 @@ gicv3_its_find_dev(gicv3_its_state_t *sc, dev_info_t *rdip)
 	    ds = list_next(&sc->its_devs, ds)) {
 		if (ds->ds_rdip == rdip)
 			return (ds);
+	}
+
+	return (NULL);
+}
+
+/*
+ * Find the shared ITS entry for a DeviceID.
+ *
+ * Caller must hold sc->its_dev_lock.
+ * Returns NULL when no shared ITS entry has been created yet.
+ */
+static gicits_shared_t *
+gicv3_its_find_shared(gicv3_its_state_t *sc, uint32_t devid)
+{
+	gicits_shared_t *gs;
+
+	ASSERT(MUTEX_HELD(&sc->its_dev_lock));
+
+	for (gs = list_head(&sc->its_shared); gs != NULL;
+	    gs = list_next(&sc->its_shared, gs)) {
+		if (gs->gs_devid == devid) {
+			return (gs);
+		}
 	}
 
 	return (NULL);
@@ -736,11 +783,189 @@ gicv3_its_do_movi(gicv3_its_state_t *sc, uint32_t devid,
  */
 
 /*
- * ALLOC: allocate LPIs and ITT for a PCI device.
+ * Find a free contiguous EventID range of n entries in a shared entry,
+ * reconstructing the used ranges from the current sharers.
  *
- * Creates per-device state, allocates LPI INTIDs from the parent GICv3's
- * vmem arena, allocates the ITT via DMA, and issues MAPD to bind the
- * device table entry to the ITT.
+ * Plain MSI requires the range to be aligned to the next power of two at or
+ * above n (for the data register masking).  MSI-X does not need this alignment.
+ *
+ * This code runs at attach-time, and only does real work on systems where
+ * DeviceIDs are shared (i.e. those with conventional PCI bridges), so only
+ * those systems pay the cost of the simple scan.  There is no real attempt
+ * at allocation optimisation here, as real topologies will have single digit
+ * sharers per DeviceID and this code is not on a hot path.
+ *
+ * its_dev_lock must be held when calling this function.
+ *
+ * Returns B_FALSE if no range fits.
+ */
+static boolean_t
+gicv3_its_eventid_alloc(gicv3_its_state_t *sc, gicits_shared_t *gs,
+    uint32_t n, int type, uint32_t *basep)
+{
+	uint32_t align = 1;
+	uint32_t base = 0;
+
+	ASSERT(MUTEX_HELD(&sc->its_dev_lock));
+
+	if (type == DDI_INTR_TYPE_MSI) {
+		while (align < n) {
+			align <<= 1;
+		}
+	}
+
+	for (;;) {
+		gicits_dev_state_t *ds;
+		boolean_t moved = B_FALSE;
+
+		base = P2ROUNDUP(base, align);
+		if (base + n > (1U << sc->its_idbits)) {
+			return (B_FALSE);
+		}
+
+		for (ds = list_head(&sc->its_devs); ds != NULL;
+		    ds = list_next(&sc->its_devs, ds)) {
+			uint32_t lo, hi;
+
+			if (ds->ds_shared != gs) {
+				continue;
+			}
+
+			lo = ds->ds_eventid_base;
+			hi = lo + ds->ds_nalloc;
+			if (base < hi && lo < base + n) {
+				base = hi;
+				moved = B_TRUE;
+				break;
+			}
+		}
+
+		if (!moved) {
+			*basep = base;
+			return (B_TRUE);
+		}
+	}
+}
+
+/*
+ * ITT sizing - the number of entries needed for n EventIDs, as log2 for MAPD.
+ */
+static uint8_t
+gicv3_its_itt_bits(uint32_t n)
+{
+	uint8_t bits = highbit(n);
+
+	if (n == (1U << (bits - 1))) {
+		bits--;	/* exact power of 2 */
+	}
+
+	if (bits < 1) {
+		bits = 1;
+	}
+
+	return (bits);
+}
+
+/*
+ * Allocate an ITT of 2**bits entries via DDI DMA.  The size is rounded
+ * up to page size so the ITT gets its own physical page(s).
+ */
+static int
+gicv3_its_itt_alloc(gicv3_its_state_t *sc, uint8_t bits,
+    caddr_t *vap, uint64_t *pap, size_t *szp,
+    ddi_dma_handle_t *dmahp, ddi_acc_handle_t *acchp)
+{
+	*szp = P2ROUNDUP((size_t)(1U << bits) * sc->its_itt_entry_sz,
+	    PAGESIZE);
+	if (gicv3_contig_alloc(sc->its_dip, *szp, PAGESIZE, vap, pap,
+	    dmahp, acchp) != DDI_SUCCESS) {
+		return (DDI_FAILURE);
+	}
+
+	return (DDI_SUCCESS);
+}
+
+/*
+ * Grow a shared entry's ITT to hold at least n EventIDs, reissuing
+ * MAPTI for every enabled vector of every sharer.
+ *
+ * For the brief window between MAPD and the last MAPTI a sharer that
+ * is live can lose an MSI into the empty table.  The alternative
+ * (discarding first, then moving) widens the window of potential MSI
+ * loss, so is worse.  This all happens at attach-time, so it's an
+ * acceptable (yet uncomfortable) tradeoff that only affects systems
+ * with conventional PCI bridges with multiple devices behind the bridge.
+ *
+ * The caller must hold its_dev_lock, which is also what makes any
+ * remapping caused by growth atomic with respect to other sharers.
+ */
+static int
+gicv3_its_itt_grow(gicv3_its_state_t *sc, gicits_shared_t *gs, uint32_t n)
+{
+	caddr_t va;
+	uint64_t pa;
+	size_t sz;
+	ddi_dma_handle_t dmah;
+	ddi_acc_handle_t acch;
+	uint8_t bits = gicv3_its_itt_bits(n);
+	gicits_dev_state_t *ds;
+
+	ASSERT(MUTEX_HELD(&sc->its_dev_lock));
+
+	if (bits <= gs->gs_itt_bits) {
+		return (DDI_SUCCESS);
+	}
+
+	if (gicv3_its_itt_alloc(sc, bits, &va, &pa, &sz, &dmah,
+	    &acch) != DDI_SUCCESS) {
+		return (DDI_FAILURE);
+	}
+
+	if (gicv3_its_do_mapd(sc, gs->gs_devid, bits - 1, pa, B_TRUE) != 0) {
+		gicv3_contig_free(&dmah, &acch);
+		return (DDI_FAILURE);
+	}
+
+	gicv3_contig_free(&gs->gs_itt_dmah, &gs->gs_itt_acch);
+	gs->gs_itt = va;
+	gs->gs_itt_pa = pa;
+	gs->gs_itt_sz = sz;
+	gs->gs_itt_bits = bits;
+	gs->gs_itt_dmah = dmah;
+	gs->gs_itt_acch = acch;
+
+	for (ds = list_head(&sc->its_devs); ds != NULL;
+	    ds = list_next(&sc->its_devs, ds)) {
+		uint32_t i;
+
+		if (ds->ds_shared != gs) {
+			continue;
+		}
+
+		for (i = 0; i < ds->ds_nalloc; i++) {
+			gicits_vec_t *vec = &ds->ds_vecs[i];
+
+			if (!vec->gv_enabled) {
+				continue;
+			}
+
+			(void) gicv3_its_do_mapti(sc, gs->gs_devid,
+			    vec->gv_eventid, vec->gv_lpi,
+			    (uint16_t)vec->gv_target_cpu,
+			    vec->gv_target_cpu);
+		}
+	}
+
+	return (DDI_SUCCESS);
+}
+
+/*
+ * Allocate LPIs for a PCI device and bind it to its DeviceID's shared
+ * ITS entry (creating the entry as needed).
+ *
+ * EventIDs are sub-allocated from the shared entry, so devices that share a
+ * DeviceID (those behind conventional PCI bridges) get disjoint EventId
+ * ranges.
  */
 static int
 gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
@@ -751,6 +976,9 @@ gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
 	ihdl_plat_t *priv = hdlp->ih_private;
 	uint32_t devid = priv->ip_msi_devid;
 	gicits_dev_state_t *ds;
+	gicits_shared_t *gs;
+	uint32_t base;
+	boolean_t created = B_FALSE;
 	int i;
 
 	/*
@@ -774,8 +1002,10 @@ gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
 	 * Allocate LPI INTIDs from the parent GICv3's vmem arena.
 	 *
 	 * Unlike v2m where SPIs must be contiguous for MSI, ITS EventIDs
-	 * are always 0..N-1 and MAPTI maps each EventID to an arbitrary
-	 * LPI.  Contiguity is not required for either MSI or MSI-X.
+	 * are mapped to arbitrary LPIs using MAPTI.
+	 *
+	 * EventIDs themselves are assigned below, once the shared entry
+	 * is known.
 	 */
 	ds->ds_vecs_sz = count * sizeof (gicits_vec_t);
 	ds->ds_vecs = kmem_zalloc(ds->ds_vecs_sz, KM_SLEEP);
@@ -783,10 +1013,10 @@ gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
 	for (actual = 0; actual < count; actual++) {
 		uint32_t lpi;
 
-		if (sc->its_ops->ipo_alloc_lpi(sc->its_ops_ctx, &lpi) != 0)
+		if (sc->its_ops->ipo_alloc_lpi(sc->its_ops_ctx, &lpi) != 0) {
 			break;
+		}
 		ds->ds_vecs[actual].gv_lpi = lpi;
-		ds->ds_vecs[actual].gv_eventid = actual;
 		ds->ds_vecs[actual].gv_enabled = B_FALSE;
 	}
 
@@ -795,75 +1025,93 @@ gicv3_its_alloc(gicv3_its_state_t *sc, dev_info_t *rdip,
 		kmem_free(ds, sizeof (*ds));
 		return (DDI_INTR_NOTFOUND);
 	}
-
 	ds->ds_nalloc = actual;
 
-	/*
-	 * Allocate the Interrupt Translation Table (ITT) via DDI DMA.
-	 *
-	 * Size: 2^itt_bits entries * its_itt_entry_sz bytes per entry.
-	 * Minimum alignment: 256 bytes (spec requirement).
-	 *
-	 * We round up to page size to ensure the ITT gets its own
-	 * physical page(s).  Sub-page DMA allocations can share a
-	 * physical page with kmem, and the ITS hardware writing to
-	 * the ITT would corrupt adjacent kmem buffers on that page.
-	 */
-	ds->ds_itt_bits = highbit(actual);
-	if (actual == (1U << (ds->ds_itt_bits - 1)))
-		ds->ds_itt_bits--;	/* exact power of 2 */
-	if (ds->ds_itt_bits < 1)
-		ds->ds_itt_bits = 1;
-
-	ds->ds_itt_sz = P2ROUNDUP(
-	    (size_t)(1U << ds->ds_itt_bits) * sc->its_itt_entry_sz,
-	    PAGESIZE);
-
-	if (gicv3_contig_alloc(sc->its_dip, ds->ds_itt_sz,
-	    PAGESIZE, &ds->ds_itt, &ds->ds_itt_pa,
-	    &ds->ds_itt_dmah, &ds->ds_itt_acch) != DDI_SUCCESS) {
-		for (i = 0; i < actual; i++)
-			sc->its_ops->ipo_free_lpi(sc->its_ops_ctx,
-			    ds->ds_vecs[i].gv_lpi);
-		kmem_free(ds->ds_vecs, ds->ds_vecs_sz);
-		kmem_free(ds, sizeof (*ds));
-		return (DDI_FAILURE);
-	}
-
-	/* Tell the ITS about this device */
-	if (gicv3_its_do_mapd(sc, devid, ds->ds_itt_bits - 1,
-	    ds->ds_itt_pa, B_TRUE) != 0) {
-		gicv3_contig_free(&ds->ds_itt_dmah, &ds->ds_itt_acch);
-		for (i = 0; i < actual; i++)
-			sc->its_ops->ipo_free_lpi(sc->its_ops_ctx,
-			    ds->ds_vecs[i].gv_lpi);
-		kmem_free(ds->ds_vecs, ds->ds_vecs_sz);
-		kmem_free(ds, sizeof (*ds));
-		return (DDI_FAILURE);
-	}
-
-	/* Only one ALLOC per device — assert under the same lock as insert */
 	mutex_enter(&sc->its_dev_lock);
+
+	/* Only one ALLOC per device */
 	VERIFY3P(gicv3_its_find_dev(sc, rdip), ==, NULL);
+
+	gs = gicv3_its_find_shared(sc, devid);
+	if (gs == NULL) {
+		gs = kmem_zalloc(sizeof (*gs), KM_SLEEP);
+		gs->gs_devid = devid;
+		gs->gs_itt_bits = gicv3_its_itt_bits(actual);
+
+		if (gicv3_its_itt_alloc(sc, gs->gs_itt_bits, &gs->gs_itt,
+		    &gs->gs_itt_pa, &gs->gs_itt_sz, &gs->gs_itt_dmah,
+		    &gs->gs_itt_acch) != DDI_SUCCESS ||
+		    gicv3_its_do_mapd(sc, devid, gs->gs_itt_bits - 1,
+		    gs->gs_itt_pa, B_TRUE) != 0) {
+			if (gs->gs_itt != NULL) {
+				gicv3_contig_free(&gs->gs_itt_dmah,
+				    &gs->gs_itt_acch);
+			}
+
+			kmem_free(gs, sizeof (*gs));
+			goto fail;
+		}
+
+		list_insert_tail(&sc->its_shared, gs);
+		created = B_TRUE;
+	}
+
+	if (!gicv3_its_eventid_alloc(sc, gs, actual, ds->ds_type,
+	    &base) ||
+	    gicv3_its_itt_grow(sc, gs, base + actual) != DDI_SUCCESS) {
+		if (created) {
+			/*
+			 * Do not leave a just-created entry behind with no
+			 * sharers and a valid MAPD.
+			 */
+			list_remove(&sc->its_shared, gs);
+			(void) gicv3_its_do_mapd(sc, devid, 0, 0, B_FALSE);
+			gicv3_contig_free(&gs->gs_itt_dmah, &gs->gs_itt_acch);
+			kmem_free(gs, sizeof (*gs));
+		}
+
+		goto fail;
+	}
+
+	ds->ds_eventid_base = base;
+	gs->gs_refcnt++;
+	ds->ds_shared = gs;
+
+	for (i = 0; i < actual; i++) {
+		ds->ds_vecs[i].gv_eventid = base + i;
+	}
+
 	list_insert_tail(&sc->its_devs, ds);
 	mutex_exit(&sc->its_dev_lock);
 
 	*(int *)result = actual;
 	return (DDI_SUCCESS);
+
+fail:
+	mutex_exit(&sc->its_dev_lock);
+
+	for (i = 0; i < actual; i++) {
+		sc->its_ops->ipo_free_lpi(sc->its_ops_ctx,
+		    ds->ds_vecs[i].gv_lpi);
+	}
+
+	kmem_free(ds->ds_vecs, ds->ds_vecs_sz);
+	kmem_free(ds, sizeof (*ds));
+	return (DDI_FAILURE);
 }
 
 /*
  * FREE: release all MSI resources for a PCI device.
  *
- * Invalidates the device table entry, frees the ITT DMA memory, returns
- * LPI INTIDs to the parent GICv3's vmem arena, and frees the per-device
- * state structure.
+ * The shared, its ITT and the device table binding are released only when
+ * the last sharer frees.
  */
 static int
 gicv3_its_free(gicv3_its_state_t *sc, dev_info_t *rdip,
     ddi_intr_handle_impl_t *hdlp)
 {
 	gicits_dev_state_t *ds;
+	gicits_shared_t *gs;
 	uint32_t i;
 
 	mutex_enter(&sc->its_dev_lock);
@@ -873,14 +1121,22 @@ gicv3_its_free(gicv3_its_state_t *sc, dev_info_t *rdip,
 		mutex_exit(&sc->its_dev_lock);
 		return (DDI_SUCCESS);
 	}
+
 	list_remove(&sc->its_devs, ds);
+	gs = ds->ds_shared;
+	VERIFY3U(gs->gs_refcnt, >, 0);
+
+	if (--gs->gs_refcnt == 0) {
+		/*
+		 * Last sharer.  Tear the shared entry down under its_dev_lock.
+		 */
+		list_remove(&sc->its_shared, gs);
+		(void) gicv3_its_do_mapd(sc, gs->gs_devid, 0, 0, B_FALSE);
+		gicv3_contig_free(&gs->gs_itt_dmah, &gs->gs_itt_acch);
+		kmem_free(gs, sizeof (*gs));
+	}
+
 	mutex_exit(&sc->its_dev_lock);
-
-	/* Invalidate device table entry */
-	(void) gicv3_its_do_mapd(sc, ds->ds_devid, 0, 0, B_FALSE);
-
-	/* Free ITT DMA memory (safe now - ITS won't access it) */
-	gicv3_contig_free(&ds->ds_itt_dmah, &ds->ds_itt_acch);
 
 	/*
 	 * Defensive: DDI requires DISABLE before FREE, so all vectors
@@ -987,13 +1243,16 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
 	    GIC_IPL_TO_PRIO(hdlp->ih_pri), B_TRUE);
 
-	/* Program ITS translation: EventID -> (LPI, Collection) */
+	/*
+	 * Program ITS translation: EventID -> (LPI, Collection).
+	 */
+	mutex_enter(&sc->its_dev_lock);
 	if (gicv3_its_do_mapti(sc, devid, eventid, lpi,
 	    (uint16_t)target_cpu, target_cpu) != 0) {
+		mutex_exit(&sc->its_dev_lock);
 		sc->its_ops->ipo_lpi_set_config(sc->its_ops_ctx, lpi,
 		    GIC_IPL_TO_PRIO(hdlp->ih_pri), B_FALSE);
-		rem_avintr((void *)hdlp, hdlp->ih_pri,
-		    hdlp->ih_cb_func, lpi);
+		rem_avintr((void *)hdlp, hdlp->ih_pri, hdlp->ih_cb_func, lpi);
 		return (DDI_FAILURE);
 	}
 
@@ -1003,10 +1262,8 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	 * Address = GITS_TRANSLATER PA (same for all vectors on this ITS).
 	 * Data = EventID (ITS translates EventID -> LPI via the ITT).
 	 *
-	 * For MSI, the PCI device computes data as
-	 * (base_data & ~(count-1)) | vector_offset.  Since base EventID
-	 * is 0 and count is a power of 2, this yields vector_offset,
-	 * which equals our EventID.
+	 * For MSI, the PCI device computes data as:
+	 *  (base_data & ~(count-1)) | vector_offset.
 	 */
 	priv->ip_msi_addr = sc->its_doorbell_pa;
 	priv->ip_msi_data = eventid;
@@ -1019,10 +1276,9 @@ gicv3_its_enable(gicv3_its_state_t *sc, dev_info_t *rdip,
 	/*
 	 * Publish the vector as enabled and record its target CPU.
 	 *
-	 * Must hold its_dev_lock to be atomic with respect to
-	 * gicv3_its_cpu_offline()'s migration scan.
+	 * Still under its_dev_lock, so atomic with respect to both
+	 * gicv3_its_cpu_offline's migration scan and ITT growth.
 	 */
-	mutex_enter(&sc->its_dev_lock);
 	vec->gv_target_cpu = target_cpu;
 	vec->gv_enabled = B_TRUE;
 	mutex_exit(&sc->its_dev_lock);
@@ -1748,6 +2004,8 @@ gicv3_its_attach(dev_info_t *dip, ddi_attach_cmd_t cmd)
 	/* Initialise per-device state list */
 	list_create(&sc->its_devs, sizeof (gicits_dev_state_t),
 	    offsetof(gicits_dev_state_t, ds_node));
+	list_create(&sc->its_shared, sizeof (gicits_shared_t),
+	    offsetof(gicits_shared_t, gs_node));
 
 	/* Map the ITS MMIO frame */
 	if (ddi_regs_map_setup(dip, 0, &sc->its_base, 0, 0,
@@ -1891,6 +2149,7 @@ fail_tables:
 fail_regs:
 	ddi_regs_map_free(&sc->its_regh);
 fail_list:
+	list_destroy(&sc->its_shared);
 	list_destroy(&sc->its_devs);
 	mutex_destroy(&sc->its_dev_lock);
 	mutex_destroy(&sc->its_cmd_lock);
