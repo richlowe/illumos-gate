@@ -2197,6 +2197,23 @@ add_ppb_props(dev_info_t *rcdip, dev_info_t *dip,
 
 	(void) ndi_prop_update_string(DDI_DEV_T_NONE, dip,
 	    OBP_DEVICETYPE, dev_type);
+	if (!pciex || is_pci_bridge) {
+		/*
+		 * We need to record how MSI requester IDs behind this bridge
+		 * are derived.
+		 * - a conventional PCI bridge is derived from the bridge's
+		 *   own BDF on its primary bus (convention: this is the point
+		 *   at which the request is first packetised, so PCIe
+		 *   Base 7.0 §2.2.6 applies).
+		 * - a PCIe-to-PCI bridge is derived from the BDF for devfn 0
+		 *   on its secondary bus, PCI Express to PCI/PCI-X Bridge
+		 *   Specification Rev 1.0, §2.3.
+		 * - anything else does not re-derive the requester ID
+		 */
+		(void) ndi_prop_update_string(DDI_DEV_T_NONE, dip,
+		    "illumos,rid-derivation",
+		    is_pci_bridge ? "bridge-secondary" : "bridge-primary");
+	}
 	(void) ndi_prop_update_int(DDI_DEV_T_NONE, dip,
 	    OBP_ADDRESS_CELLS, 3);
 	(void) ndi_prop_update_int(DDI_DEV_T_NONE, dip,
