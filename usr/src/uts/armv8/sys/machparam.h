@@ -69,7 +69,7 @@ extern "C" {
 /*
  * DEFAULT KERNEL THREAD stack size.
  */
-#define	DEFAULTSTKSZ	(5*PAGESIZE)
+#define	DEFAULTSTKSZ	(5 * PAGESIZE)
 
 /*
  * DEFAULT initial thread stack size.
@@ -77,31 +77,45 @@ extern "C" {
 #define	T0STKSZ		(2 * DEFAULTSTKSZ)
 
 /*
- * Virtual Address Spaces
+ * Effective virtual address size
  */
-#define	VA_BITS		(MMU_PAGESHIFT + NPTESHIFT * MMU_PAGE_LEVELS)
-
-#define	HOLE_START	(ADDRESS_C(1) << VA_BITS)
-#define	HOLE_END	(~(HOLE_START - 1))
+#define	VA_BITS		48
 
 /*
  * KERNELBASE is the virtual address at which the kernel segments start in
  * all contexts.
+ *
+ * The default is unused and set to a poisonous value.
  */
-#define	CONSOLE_SIZE	(8L * 1024L * 1024L)
+#define	DEFAULT_KERNELBASE	-1ull
+
 #define	SEGDEBUGSIZE	(8L * 1024L * 1024L)
-#define	MISC_VA_SIZE	(1L * 1024L * 1024L * 1024L)
-#define	SEGKPM_SIZE	(1ull << (VA_BITS - 1))
+#define	SEGDEBUGBASE	(-SEGDEBUGSIZE)	// 0xffffffff_ff8000000
 
-#define	CONSOLE_BASE	(- CONSOLE_SIZE)		// 0xffffffff_ff800000
+// 0xffffffff_fe000000 (top - 31MB)
+#define	KERNEL_TEXT	ADDRESS_C(0xfffffffffe000000)
 
-#define	SEGDEBUGBASE	(CONSOLE_BASE - SEGDEBUGSIZE)	// 0xffffffff_ff000000
-#define	KERNEL_TEXT	ADDRESS_C(0xfffffffffe000000)	// 0xffffffff_fe000000
-							// ...
-#define	VALLOC_BASE	(MISC_VA_BASE + MISC_VA_SIZE)
-#define	MISC_VA_BASE	(SEGKPM_BASE + SEGKPM_SIZE)
-#define	SEGKPM_BASE	KERNELBASE
-#define	KERNELBASE	HOLE_END
+/* 0xffffffff_fc000000 (top - 64MB) */
+#define	COREHEAP_BASE	ADDRESS_C(0xfffffffffc000000)
+
+/*
+ * The heap has a region allocated from it of HEAPTEXT_SIZE bytes specifically
+ * for module text (the core heap)
+ */
+#define	HEAPTEXT_SIZE	(KERNEL_TEXT - COREHEAP_BASE)
+
+/*
+ * The so called "Misc VA" is the address space carved out for early boot to
+ * allocate from before any of the virtual memory system is available.
+ *
+ * We put it immediately below the core heap used for module text, so that its
+ * address is fixed regardless of kernelbase.
+ */
+#define	MISC_VA_SIZE	(1L * 1024L * 1024L * 1024L) /* 1G */
+#define	MISC_VA_BASE	(COREHEAP_BASE - MISC_VA_SIZE)
+
+/* The end of the 48bit VA hole */
+#define	SEGKPM_BASE	(~((ADDRESS_C(1) << VA_BITS) - 1))
 
 /*
  * default and boundary sizes for segkp
@@ -116,21 +130,16 @@ extern "C" {
 #define	SEGZIOMINSIZE	(400L * 1024 * 1024L)			/* 400M */
 
 /*
- * Define upper limit on user address space
+ * Define upper limit on user address space.
+ * The default is unused and set to a poisonous value.
  */
-#define	USERLIMIT	(ADDRESS_C(1) << (VA_BITS - 1))
+#define	DEFAULT_USERLIMIT	0
 
 /*
  * This limit, traditionally for ILP32 processes, may also be applied to LP64
  * processes with the SF1_SUNW_ADDR32 flag set.
  */
 #define	USERLIMIT32	((ADDRESS_C(1) << 32) - 0x1000)
-
-/*
- * The heap has a region allocated from it of HEAPTEXT_SIZE bytes specifically
- * for module text.
- */
-#define	HEAPTEXT_SIZE	(64 * 1024 * 1024)	/* bytes */
 
 /*
  * Use a slightly larger thread stack size for interrupt threads rather than
