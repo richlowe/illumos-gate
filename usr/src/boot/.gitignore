@@ -31,6 +31,8 @@ efi/*/arm64/machine
 i386/*/machine
 i386/*/x86
 
+aarch64/pmbr/pmbr
+
 i386/btx/btx/btx
 i386/btx/btxldr/btxldr
 i386/cdboot/cdboot

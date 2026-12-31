@@ -11,6 +11,7 @@
 
 #
 # Copyright 2015 Toomas Soome <tsoome@me.com>
+# Copyright 2026 Michael van der Westhuizen
 #
 
 .KEEP_STATE:
@@ -18,7 +19,7 @@
 include $(SRC)/boot/Makefile.master
 
 i386_INSTDIRS = i386
-aarch64_INSTDIRS =
+aarch64_INSTDIRS = aarch64
 INSTDIRS = $($(MACH)_INSTDIRS) efi forth
 
 i386_SUBDIRS = userboot
